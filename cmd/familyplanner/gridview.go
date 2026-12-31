@@ -235,6 +235,11 @@ func (g *gridView) apply(gtx layout.Context, a *appUI, acts []interact.Action) {
 		}
 	}
 	g.ctl.Selected = a.selected
+	if len(acts) > 0 {
+		// Нижняя панель (Rigid) в этом кадре уже разложена, до сетки. Без нового
+		// кадра она не появится: на телефоне после отпускания пальца событий нет.
+		gtx.Execute(op.InvalidateCmd{})
+	}
 }
 
 // handleHeader — перетаскивание колонки за заголовок меняет порядок (сохраняется для дня).

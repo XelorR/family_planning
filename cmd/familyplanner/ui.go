@@ -404,38 +404,46 @@ func (a *appUI) topBar(gtx layout.Context, narrow bool) layout.Dimensions {
 			}),
 		)
 	}
-	tools := func(gtx layout.Context) layout.Dimensions {
-		view := "↔ Повернуть"
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.button(gtx, &a.btnUndo, "Отменить", false, a.pl.CanUndo())
-			}),
-			space(4),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.button(gtx, &a.btnRedo, "Повторить", false, a.pl.CanRedo())
-			}),
-			space(12),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.button(gtx, &a.btnView, view, false, true) }),
-			space(4),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.button(gtx, &a.btnPeople, "Участники", a.panel == panelPeople, true)
-			}),
-			space(4),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.button(gtx, &a.btnPrintTop, "Печать", a.panel == panelPrint, true)
-			}),
-			space(4),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.button(gtx, &a.btnSettings, "Настройки", a.panel == panelSettings, true)
-			}),
-		)
+	view := "↔ Повернуть"
+	history := []layout.FlexChild{
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return a.button(gtx, &a.btnUndo, "Отменить", false, a.pl.CanUndo())
+		}),
+		space(4),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return a.button(gtx, &a.btnRedo, "Повторить", false, a.pl.CanRedo())
+		}),
+		space(12),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.button(gtx, &a.btnView, view, false, true) }),
 	}
+	panels := []layout.FlexChild{
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return a.button(gtx, &a.btnPeople, "Участники", a.panel == panelPeople, true)
+		}),
+		space(4),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return a.button(gtx, &a.btnPrintTop, "Печать", a.panel == panelPrint, true)
+		}),
+		space(4),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return a.button(gtx, &a.btnSettings, "Настройки", a.panel == panelSettings, true)
+		}),
+	}
+	row := func(children []layout.FlexChild) layout.Widget {
+		return func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
+		}
+	}
+	tools := row(append(append(append([]layout.FlexChild{}, history...), space(4)), panels...))
 	return layout.Inset{Top: 8, Bottom: 4, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		if narrow {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(nav),
 				layout.Rigid(layout.Spacer{Height: 6}.Layout),
-				layout.Rigid(tools),
+				// в одну строку на телефоне не помещается: «Настройки» уезжали за край
+				layout.Rigid(row(history)),
+				layout.Rigid(layout.Spacer{Height: 4}.Layout),
+				layout.Rigid(row(panels)),
 			)
 		}
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, layout.Flexed(1, nav), space(12), layout.Rigid(tools))
