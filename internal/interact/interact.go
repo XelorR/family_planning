@@ -1,0 +1,284 @@
+// Package interact — жесты на сетке дня (рамка, перенос, растягивание, прокрутка
+// пальцем, долгое нажатие) в виде конечного автомата без зависимостей от GUI.
+// Интерфейс передаёт сюда события указателя и применяет возвращаемые действия.
+package interact
+
+import (
+	"time"
+
+	"familyplanner/internal/grid"
+	"familyplanner/internal/model"
+)
+
+type Source uint8
+
+const (
+	Mouse Source = iota
+	Touch
+)
+
+type Kind uint8
+
+const (
+	Press Kind = iota
+	Drag
+	Release
+	Cancel
+	LongPress // интерфейс посылает, если палец не сдвинулся за LongPressDelay
+)
+
+const (
+	LongPressDelay = 450 * time.Millisecond
+	DoubleClick    = 400 * time.Millisecond
+)
+
+// Input — событие указателя. X, Y — координаты в сетке (с учётом прокрутки),
+// SX, SY — экранные (для прокрутки пальцем).
+type Input struct {
+	Kind   Kind
+	Source Source
+	X, Y   float32
+	SX, SY float32
+	Time   time.Time
+}
+
+type ActionKind uint8
+
+const (
+	None       ActionKind = iota
+	Create                // создать событие по рамке: Start, End, People → спросить название
+	Update                // сохранить изменённое событие Event
+	Select                // выделить событие EventID ("" — снять выделение)
+	Rename                // открыть правку названия EventID
+	Scroll                // прокрутить на DX, DY
+	StartTimer            // запустить таймер долгого нажатия
+)
+
+type Action struct {
+	Kind    ActionKind
+	Start   int
+	End     int
+	People  []model.PersonID
+	Event   model.Event
+	EventID string
+	DX, DY  float32
+}
+
+type mode uint8
+
+const (
+	idle mode = iota
+	framing
+	pendingTouch // палец на пустом месте или на невыделенном событии: ждём свайп, тап или долгое нажатие
+	pendingEdit  // нажатие на событие: ждём сдвиг, чтобы начать перенос/растягивание
+	editing
+	scrolling
+)
+
+// Controller хранит состояние текущего жеста.
+type Controller struct {
+	Slop      float32 // порог сдвига для начала жеста, px
+	Gap       float32
+	LaneShift float32
+	Edge      float32 // толщина «ручек» для мыши
+	TouchEdge float32 // толщина «ручек» для пальца (больше)
+
+	Selected string // выделенное событие
+
+	mode       mode
+	src        Source
+	px, py     float32 // нажатие в координатах сетки
+	sx, sy     float32 // последняя экранная точка
+	psx, psy   float32 // экранная точка нажатия
+	a, b       grid.Cell
+	part       grid.Part
+	zone       grid.Zone
+	orig       model.Event
+	preview    *model.Event
+	lastClick  time.Time
+	lastClickE string
+	hitEvent   string
+}
+
+func New() *Controller {
+	return &Controller{Slop: 6, Gap: 2, LaneShift: 10, Edge: 6, TouchEdge: 14}
+}
+
+// Frame — текущая рамка (для отрисовки), ok=false если рамки нет.
+func (c *Controller) Frame(step int) (start, end, c0, c1 int, ok bool) {
+	if c.mode != framing {
+		return 0, 0, 0, 0, false
+	}
+	s, e, x0, x1 := grid.FrameSpan(c.a, c.b, step)
+	return s, e, x0, x1, true
+}
+
+// Preview — событие в процессе переноса/растягивания (рисуется вместо оригинала).
+func (c *Controller) Preview() *model.Event {
+	if c.mode == editing {
+		return c.preview
+	}
+	return nil
+}
+
+// Active — идёт ли жест (интерфейс захватывает указатель и не прокручивает список).
+func (c *Controller) Active() bool { return c.mode == framing || c.mode == editing }
+
+// Zone под точкой — для курсора мыши.
+func (c *Controller) ZoneAt(l grid.Layout, d model.Day, parts []grid.Part, x, y float32) grid.Zone {
+	_, z := l.Hit(d, parts, x, y, c.Gap, c.LaneShift, c.Edge)
+	return z
+}
+
+func (c *Controller) Reset() {
+	c.mode, c.preview = idle, nil
+}
+
+// Handle обрабатывает событие и возвращает действия для интерфейса.
+func (c *Controller) Handle(in Input, l grid.Layout, d model.Day, parts []grid.Part) []Action {
+	switch in.Kind {
+	case Press:
+		return c.press(in, l, d, parts)
+	case Drag:
+		return c.drag(in, l, d)
+	case Release:
+		return c.release(in, l)
+	case LongPress:
+		if c.mode == pendingTouch && c.hitEvent == "" {
+			c.mode = framing
+			c.a = l.CellAt(c.px, c.py)
+			c.b = c.a
+		} else if c.mode == pendingTouch && c.hitEvent != "" {
+			// долгое нажатие на событие: выделить и сразу перенос
+			c.Selected = c.hitEvent
+			c.mode = pendingEdit
+			return []Action{{Kind: Select, EventID: c.hitEvent}}
+		}
+	case Cancel:
+		c.Reset()
+	}
+	return nil
+}
+
+func (c *Controller) press(in Input, l grid.Layout, d model.Day, parts []grid.Part) []Action {
+	c.src, c.px, c.py, c.sx, c.sy, c.psx, c.psy = in.Source, in.X, in.Y, in.SX, in.SY, in.SX, in.SY
+	c.preview, c.hitEvent = nil, ""
+	edge := c.Edge
+	if in.Source == Touch {
+		edge = c.TouchEdge
+	}
+	pi, z := l.Hit(d, parts, in.X, in.Y, c.Gap, c.LaneShift, edge)
+	if pi >= 0 {
+		c.part, c.zone = parts[pi], z
+		c.orig = d.Events[parts[pi].Event].Clone()
+		c.hitEvent = c.orig.ID
+	}
+	switch {
+	case in.Source == Touch && (pi < 0 || c.hitEvent != c.Selected):
+		c.mode = pendingTouch
+		return []Action{{Kind: StartTimer}}
+	case pi >= 0:
+		c.mode = pendingEdit
+		if in.Source == Mouse {
+			// двойной щелчок по событию — правка названия
+			if c.hitEvent == c.lastClickE && in.Time.Sub(c.lastClick) < DoubleClick {
+				c.lastClick = time.Time{}
+				c.mode = idle
+				c.Selected = c.hitEvent
+				return []Action{{Kind: Rename, EventID: c.hitEvent}}
+			}
+		}
+		if c.Selected != c.hitEvent {
+			c.Selected = c.hitEvent
+			return []Action{{Kind: Select, EventID: c.hitEvent}}
+		}
+		return nil
+	default:
+		c.mode = framing
+		c.a = l.CellAt(in.X, in.Y)
+		c.b = c.a
+		if c.Selected != "" {
+			c.Selected = ""
+			return []Action{{Kind: Select}}
+		}
+	}
+	return nil
+}
+
+func (c *Controller) moved(in Input) bool {
+	dx, dy := in.SX-c.psx, in.SY-c.psy
+	return dx*dx+dy*dy > c.Slop*c.Slop
+}
+
+func (c *Controller) drag(in Input, l grid.Layout, d model.Day) []Action {
+	defer func() { c.sx, c.sy = in.SX, in.SY }()
+	switch c.mode {
+	case pendingTouch:
+		if !c.moved(in) {
+			return nil
+		}
+		c.mode = scrolling
+		fallthrough
+	case scrolling:
+		return []Action{{Kind: Scroll, DX: c.sx - in.SX, DY: c.sy - in.SY}}
+	case framing:
+		c.b = l.CellAt(in.X, in.Y)
+	case pendingEdit:
+		if !c.moved(in) {
+			return nil
+		}
+		c.mode = editing
+		fallthrough
+	case editing:
+		e := c.apply(in, l)
+		c.preview = &e
+	}
+	return nil
+}
+
+func (c *Controller) apply(in Input, l grid.Layout) model.Event {
+	t, p := l.ToTP(in.X, in.Y)
+	t0, p0 := l.ToTP(c.px, c.py)
+	switch c.zone {
+	case grid.ZoneStart, grid.ZoneEnd:
+		return grid.ResizeTime(c.orig, c.zone, l.MinuteAt(t), l.Step)
+	case grid.ZoneLo, grid.ZoneHi:
+		return grid.ResizePeople(c.orig, l.Cols, c.part.C0, c.part.C1, c.zone, l.ColAt(p))
+	default:
+		dSlots := l.MinuteAt(t) - l.MinuteAt(t0)
+		return grid.Move(c.orig, l.Cols, l.ColAt(p)-l.ColAt(p0), dSlots)
+	}
+}
+
+func (c *Controller) release(in Input, l grid.Layout) []Action {
+	defer c.Reset()
+	switch c.mode {
+	case framing:
+		c.b = l.CellAt(in.X, in.Y)
+		s, e, c0, c1 := grid.FrameSpan(c.a, c.b, l.Step)
+		if len(l.Cols) == 0 {
+			return nil
+		}
+		return []Action{{Kind: Create, Start: s, End: e, People: append([]model.PersonID(nil), l.Cols[c0:c1+1]...)}}
+	case editing:
+		c.lastClick = time.Time{}
+		e := c.apply(in, l)
+		return []Action{{Kind: Update, Event: e}}
+	case pendingTouch:
+		// тап: выделить событие или снять выделение
+		if c.hitEvent != c.Selected {
+			c.Selected = c.hitEvent
+			return []Action{{Kind: Select, EventID: c.hitEvent}}
+		}
+	case pendingEdit:
+		if c.src == Mouse {
+			// щелчок без сдвига — запоминаем для двойного щелчка
+			c.lastClick, c.lastClickE = in.Time, c.hitEvent
+		}
+		if c.src == Touch && c.hitEvent != "" && c.hitEvent == c.Selected {
+			// повторный тап по выделенному событию — правка названия
+			return []Action{{Kind: Rename, EventID: c.hitEvent}}
+		}
+	}
+	return nil
+}

@@ -1,0 +1,14 @@
+# Зафиксированные версии внешних инструментов.
+# Формат: имя|версия|URL|sha256
+#   - файлы: пустой sha256 = «ещё не закреплено», ./build.sh откажется качать;
+#   - go-модули (URL = go-module): целостность проверяет сам Go по go.sum и sum.golang.org,
+#     пустая версия = «ещё не закреплено»;
+#   - пакеты Android SDK (URL = sdkmanager): sdkmanager сам сверяет их с подписанным манифестом Google.
+# Закрепить всё: ./build.sh --pin  → проверить diff → закоммитить tools.lock, go.mod, go.sum.
+go|1.27.5|https://go.dev/dl/go1.27.5.linux-amd64.tar.gz|174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
+gogio|v0.10.3|go-module|
+jdk-linux|17.0.13+11|https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.13%2B11/OpenJDK17U-jdk_x64_linux_hotspot_17.0.13_11.tar.gz|8682892fc02965930b9022c066fa164dd6f458ef4a5dc262016aa28333b30f49
+android-cmdline-tools|11076708|https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip|2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258
+android-build-tools|34.0.0|sdkmanager|
+android-platform|android-34|sdkmanager|
+android-ndk|27.2.12479018|sdkmanager|

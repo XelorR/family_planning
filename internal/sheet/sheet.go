@@ -1,0 +1,998 @@
+// Package sheet — вёрстка печатного листа A4 для одного дня.
+//
+// Результат — список простых примитивов в пунктах (1/72 дюйма, начало координат
+// сверху слева): линии, прямоугольники, ломаные и строки текста с уже рассчитанными
+// переносами. Из него одинаково строятся PDF (пакет pdf) и предпросмотр в окне,
+// поэтому то, что видно в предпросмотре, и есть то, что будет напечатано.
+//
+// Правила листа: ровно одна страница; только чёрные линии и текст на белом;
+// крупный шрифт; клетка для галочки у каждого события; место для заметок.
+// Если подпись не помещается в блок, она не обрезается: в блоке ставится номер,
+// а полный текст уходит в сноску внизу листа.
+package sheet
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+	"sync"
+
+	"familyplanner/internal/fonts"
+	"familyplanner/internal/grid"
+	"familyplanner/internal/icons"
+	"familyplanner/internal/model"
+	"familyplanner/internal/ttf"
+)
+
+// Размеры A4 в пунктах.
+const (
+	A4W = 595.28
+	A4H = 841.89
+	mm  = 72 / 25.4
+)
+
+type Orientation uint8
+
+const (
+	Portrait  Orientation = iota // участники в колонках, время сверху вниз
+	Landscape                    // участники в строках, время слева направо
+)
+
+func (o Orientation) String() string {
+	if o == Landscape {
+		return "альбом"
+	}
+	return "портрет"
+}
+
+type Options struct {
+	Orientation Orientation
+	Blank       bool // «Пустой шаблон»: сетка с участниками, без событий
+}
+
+type Kind uint8
+
+const (
+	KLine Kind = iota
+	KRect
+	KPoly
+	KText
+)
+
+type Pt struct{ X, Y float64 }
+
+// Item — один примитив. Цвет всегда чёрный; Fill у прямоугольника — белая заливка,
+// которая только закрывает линии сетки под блоком события.
+type Item struct {
+	Kind   Kind
+	X0, Y0 float64 // линия: начало; прямоугольник: левый верх; текст: начало базовой линии
+	X1, Y1 float64 // линия: конец; прямоугольник: правый низ
+	Width  float64 // толщина линии
+	Dash   []float64
+	Fill   bool
+	Pts    []Pt
+	Closed bool
+	Text   string
+	Size   float64
+	Bold   bool
+	Rot    bool // текст повёрнут на 90° против часовой: строка идёт снизу вверх
+}
+
+type Page struct {
+	W, H  float64
+	Items []Item
+	// для проверок и сообщений
+	Footnotes int // сколько событий получили номер и сноску
+	Lost      int // сколько сносок не поместилось (на листе об этом прямо написано)
+}
+
+var (
+	fontOnce      sync.Once
+	regular, bold *ttf.Font
+	fontErr       error
+)
+
+// Fonts — шрифты листа (те же объекты использует PDF).
+func Fonts() (reg, b *ttf.Font, err error) {
+	fontOnce.Do(func() {
+		if regular, fontErr = ttf.Parse(fonts.Regular); fontErr == nil {
+			bold, fontErr = ttf.Parse(fonts.Bold)
+		}
+	})
+	return regular, bold, fontErr
+}
+
+func font(b bool) *ttf.Font {
+	if b {
+		return bold
+	}
+	return regular
+}
+
+func width(s string, size float64, b bool) float64 { return font(b).Width(s, size) }
+
+// Ascent — доля кегля над базовой линией (для предпросмотра).
+func Ascent(b bool) float64 {
+	f := font(b)
+	return float64(f.Ascent) / float64(f.UnitsPerEm)
+}
+
+// ---------------------------------------------------------------- построение
+
+type builder struct {
+	page Page
+}
+
+func (b *builder) line(x0, y0, x1, y1, w float64, dash ...float64) {
+	b.page.Items = append(b.page.Items, Item{Kind: KLine, X0: x0, Y0: y0, X1: x1, Y1: y1, Width: w, Dash: dash})
+}
+
+func (b *builder) rect(x0, y0, x1, y1, w float64, fill bool, dash ...float64) {
+	b.page.Items = append(b.page.Items, Item{Kind: KRect, X0: x0, Y0: y0, X1: x1, Y1: y1, Width: w, Fill: fill, Dash: dash})
+}
+
+func (b *builder) text(x, y float64, s string, size float64, bo bool) {
+	if s == "" {
+		return
+	}
+	b.page.Items = append(b.page.Items, Item{Kind: KText, X0: x, Y0: y, Text: s, Size: size, Bold: bo})
+}
+
+// geom — сетка листа: ось времени t и ось участников p.
+type geom struct {
+	land           bool
+	start, end     int     // минуты
+	x0, y0, x1, y1 float64 // область сетки
+	n              int
+}
+
+func (g geom) slotLen() float64 { // пунктов на минуту
+	if g.land {
+		return (g.x1 - g.x0) / float64(g.end-g.start)
+	}
+	return (g.y1 - g.y0) / float64(g.end-g.start)
+}
+
+func (g geom) laneLen() float64 {
+	if g.land {
+		return (g.y1 - g.y0) / float64(g.n)
+	}
+	return (g.x1 - g.x0) / float64(g.n)
+}
+
+func (g geom) tpos(m int) float64 {
+	if g.land {
+		return g.x0 + float64(m-g.start)*g.slotLen()
+	}
+	return g.y0 + float64(m-g.start)*g.slotLen()
+}
+
+func (g geom) ppos(p float64) float64 {
+	if g.land {
+		return g.y0 + p*g.laneLen()
+	}
+	return g.x0 + p*g.laneLen()
+}
+
+// rect по времени [t0,t1) и доле оси участников [p0,p1) (в колонках).
+func (g geom) rect(t0, t1 int, p0, p1 float64) (x0, y0, x1, y1 float64) {
+	a0, a1, b0, b1 := g.tpos(t0), g.tpos(t1), g.ppos(p0), g.ppos(p1)
+	if g.land {
+		return a0, b0, a1, b1
+	}
+	return b0, a0, b1, a1
+}
+
+// Build верстает лист. cols — присутствующие участники в порядке колонок дня.
+func Build(d model.Day, fam model.Family, s grid.Settings, cols []model.PersonID, o Options) Page {
+	if _, _, err := Fonts(); err != nil {
+		panic("встроенный шрифт повреждён: " + err.Error()) // это ошибка сборки, а не данных
+	}
+	if o.Blank {
+		d.Events = nil
+	}
+	// Показываются только присутствующие участники.
+	pres := model.Day{Date: d.Date, People: cols, Events: d.Events}
+
+	b := &builder{}
+	W, H := A4W, A4H
+	if o.Orientation == Landscape {
+		W, H = A4H, A4W
+	}
+	b.page.W, b.page.H = W, H
+	M := 10 * mm
+
+	// Заголовок: день недели и дата.
+	title := model.HeaderDate(d.Date)
+	ts := fitSize(title, W-2*M, 20, 12, true)
+	b.text(M, M+ts*0.8, title, ts, true)
+	top := M + ts*0.8 + 12
+
+	if len(cols) == 0 {
+		b.text(M, top+20, "В этот день никто не отмечен как участник.", 12, false)
+		notes(b, M, top+40, W-M, H-M)
+		return b.page
+	}
+
+	start, end := grid.Range(s, pres)
+	land := o.Orientation == Landscape
+	notesH := 74.0
+	if land {
+		notesH = 52
+	}
+
+	// Подписи участников: размер шрифта общий для всех, до двух строк.
+	names := make([]string, len(cols))
+	for i, id := range cols {
+		names[i] = fam.Name(id)
+	}
+
+	// Сноски влияют на высоту сетки, а размер сетки — на то, что нужно в сноски.
+	// Повторяем, пока высота сносок не перестанет расти (обычно 1–2 прохода).
+	fnH := 0.0
+	var res *layoutResult
+	for iter := 0; iter < 6; iter++ {
+		res = layoutGrid(pres, fam, cols, names, start, end, land, M, top, W, H-M-notesH-fnH)
+		need := footnoteHeight(res.notes, W-2*M, maxFootH(H, top, M, notesH))
+		if need <= fnH+0.01 {
+			break
+		}
+		fnH = need
+	}
+	res.emit(b)
+	y := res.gridBottom + 8
+	used, lost := drawFootnotes(b, res.notes, M, y, W-M, maxFootH(H, top, M, notesH))
+	b.page.Footnotes, b.page.Lost = len(res.notes), lost
+	notes(b, M, math.Max(y+used, H-M-notesH), W-M, H-M)
+	return b.page
+}
+
+func maxFootH(H, top, M, notesH float64) float64 { return (H - top - M - notesH) * 0.33 }
+
+// notes — место для записей от руки: подпись и линейки.
+func notes(b *builder, x0, y0, x1, y1 float64) {
+	if y1-y0 < 24 {
+		return
+	}
+	b.text(x0, y0+12, "Заметки", 10, true)
+	for y := y0 + 34; y <= y1+0.01; y += 20 {
+		b.line(x0, y, x1, y, 0.4)
+	}
+}
+
+// fitSize — наибольший кегль от max до min (шаг 0,5), при котором строка помещается.
+func fitSize(s string, w, max, min float64, bo bool) float64 {
+	for sz := max; sz > min; sz -= 0.5 {
+		if width(s, sz, bo) <= w {
+			return sz
+		}
+	}
+	return min
+}
+
+// wrap переносит текст по словам. ok=false, если какое-то слово шире строки.
+// first — ширина первой строки (может быть меньше из-за галочки и значка).
+func wrap(s string, first, rest, size float64, bo bool) (lines []string, ok bool) {
+	words := strings.Fields(s)
+	if len(words) == 0 {
+		return nil, true
+	}
+	w := first
+	cur := ""
+	for _, wd := range words {
+		cand := wd
+		if cur != "" {
+			cand = cur + " " + wd
+		}
+		if width(cand, size, bo) <= w {
+			cur = cand
+			continue
+		}
+		if cur == "" { // слово целиком не влезает
+			if len(lines) == 0 && w < rest && width(wd, size, bo) <= rest {
+				lines, w = append(lines, ""), rest // первая строка остаётся галочке и значку
+				cur = wd
+				continue
+			}
+			return nil, false
+		}
+		lines = append(lines, cur)
+		w = rest
+		if width(wd, size, bo) > w {
+			return nil, false
+		}
+		cur = wd
+	}
+	return append(lines, cur), true
+}
+
+// ---------------------------------------------------------------- сетка и события
+
+type block struct {
+	ev     int
+	t0, t1 int
+	p0, p1 float64 // в колонках, с учётом дорожек
+	x0, y0 float64
+	x1, y1 float64
+}
+
+type layoutResult struct {
+	g          geom
+	d          model.Day
+	fam        model.Family
+	cols       []model.PersonID
+	names      []string
+	nameSize   float64
+	gutter     float64
+	headH      float64
+	blocks     []block
+	numbers    map[int]int // событие → номер сноски
+	notes      []footnote
+	gridBottom float64
+}
+
+type footnote struct {
+	n    int
+	text string
+}
+
+func layoutGrid(d model.Day, fam model.Family, cols []model.PersonID, names []string, start, end int,
+	land bool, M, top, W, bottom float64) *layoutResult {
+	r := &layoutResult{d: d, fam: fam, cols: cols, names: names}
+	n := len(cols)
+	if land {
+		// Слева — имена (до двух строк), сверху — часы.
+		r.nameSize = 12
+		maxW := 0.0
+		for _, s := range names {
+			maxW = math.Max(maxW, width(s, r.nameSize, true))
+		}
+		r.gutter = math.Min(math.Max(maxW+10, 54), 110)
+		r.headH = 16
+		r.g = geom{land: true, start: start, end: end, x0: M + r.gutter, y0: top + r.headH, x1: W - M, y1: bottom - 8, n: n}
+		lane := r.g.laneLen()
+		for r.nameSize > 6 && !namesFit(names, r.gutter-8, lane-4, r.nameSize) {
+			r.nameSize -= 0.5
+		}
+	} else {
+		r.gutter = 34
+		r.g = geom{start: start, end: end, x0: M + r.gutter, x1: W - M, n: n}
+		lane := r.g.laneLen()
+		r.nameSize = 13
+		for r.nameSize > 6 && !namesFit(names, lane-6, 2*r.nameSize*1.15, r.nameSize) {
+			r.nameSize -= 0.5
+		}
+		lines := 1
+		for _, s := range names {
+			if l, _ := wrap(s, lane-6, lane-6, r.nameSize, true); len(l) > lines {
+				lines = len(l)
+			}
+		}
+		r.headH = float64(lines)*r.nameSize*1.15 + 8
+		r.g.y0, r.g.y1 = top+r.headH, bottom-8
+	}
+	r.gridBottom = r.g.y1
+	r.placeEvents()
+	return r
+}
+
+func namesFit(names []string, w, h, size float64) bool {
+	for _, s := range names {
+		l, ok := wrap(s, w, w, size, true)
+		if !ok || len(l) > 2 || float64(len(l))*size*1.15 > h {
+			return false
+		}
+	}
+	return true
+}
+
+type unit struct {
+	ev, col     int
+	s, e        int // с дорогой — для дорожек
+	lane, lanes int
+}
+
+// placeEvents раскладывает события по колонкам. Пересекающиеся у одного участника
+// события делят колонку на дорожки; соседние колонки одного события без пересечений
+// сливаются в один общий блок.
+func (r *layoutResult) placeEvents() {
+	d := r.d
+	idx := grid.ColIndex(r.cols)
+	perCol := make([][]*unit, len(r.cols))
+	for ei, e := range d.Events {
+		for _, p := range e.People {
+			c, ok := idx[p]
+			if !ok {
+				continue
+			}
+			u := &unit{ev: ei, col: c, s: e.Start - e.TravelBefore, e: e.End + e.TravelAfter}
+			perCol[c] = append(perCol[c], u)
+		}
+	}
+	units := map[[2]int]*unit{}
+	for c, us := range perCol {
+		sort.SliceStable(us, func(i, j int) bool {
+			if us[i].s != us[j].s {
+				return us[i].s < us[j].s
+			}
+			return us[i].e-us[i].s > us[j].e-us[j].s
+		})
+		// жадная раскраска интервалов внутри кластеров пересечений
+		for i := 0; i < len(us); {
+			j, clEnd := i, us[i].e
+			var laneEnd []int
+			for ; j < len(us) && (j == i || us[j].s < clEnd); j++ {
+				u := us[j]
+				l := 0
+				for l < len(laneEnd) && laneEnd[l] > u.s {
+					l++
+				}
+				if l == len(laneEnd) {
+					laneEnd = append(laneEnd, 0)
+				}
+				laneEnd[l], u.lane = u.e, l
+				if u.e > clEnd {
+					clEnd = u.e
+				}
+			}
+			for k := i; k < j; k++ {
+				us[k].lanes = len(laneEnd)
+			}
+			i = j
+		}
+		for _, u := range us {
+			units[[2]int{u.ev, c}] = u
+		}
+	}
+	// блоки: соседние колонки события сливаются, если в обеих нет пересечений
+	for ei, e := range d.Events {
+		var cs []int
+		for _, p := range e.People {
+			if c, ok := idx[p]; ok {
+				cs = append(cs, c)
+			}
+		}
+		sort.Ints(cs)
+		for i := 0; i < len(cs); {
+			u := units[[2]int{ei, cs[i]}]
+			j := i + 1
+			if u.lanes == 1 {
+				for j < len(cs) && cs[j] == cs[j-1]+1 && units[[2]int{ei, cs[j]}].lanes == 1 {
+					j++
+				}
+			}
+			last := units[[2]int{ei, cs[j-1]}]
+			p0 := float64(cs[i]) + float64(u.lane)/float64(u.lanes)
+			p1 := float64(cs[j-1]) + float64(last.lane+1)/float64(last.lanes)
+			r.blocks = append(r.blocks, block{ev: ei, t0: e.Start, t1: e.End, p0: p0, p1: p1})
+			i = j
+		}
+	}
+	for i := range r.blocks {
+		bl := &r.blocks[i]
+		bl.x0, bl.y0, bl.x1, bl.y1 = r.g.rect(bl.t0, bl.t1, bl.p0, bl.p1)
+		in := 1.2
+		if bl.x1-bl.x0 < 14 || bl.y1-bl.y0 < 14 {
+			in = 0.6 // короткое событие: каждый пункт высоты на счету
+		}
+		bl.x0, bl.y0, bl.x1, bl.y1 = bl.x0+in, bl.y0+in, bl.x1-in, bl.y1-in
+	}
+	// Какие события не помещаются целиком — получают номер и сноску.
+	need := map[int]bool{}
+	for _, bl := range r.blocks {
+		if _, ok := r.fit(bl, 0); !ok {
+			need[bl.ev] = true
+		}
+	}
+	var evs []int
+	for ev := range need {
+		evs = append(evs, ev)
+	}
+	sort.Slice(evs, func(i, j int) bool {
+		a, b := d.Events[evs[i]], d.Events[evs[j]]
+		if a.Start != b.Start {
+			return a.Start < b.Start
+		}
+		return firstCol(a, idx) < firstCol(b, idx)
+	})
+	r.numbers = map[int]int{}
+	r.notes = nil
+	for i, ev := range evs {
+		r.numbers[ev] = i + 1
+		r.notes = append(r.notes, footnote{n: i + 1, text: r.describe(d.Events[ev])})
+	}
+}
+
+func firstCol(e model.Event, idx map[model.PersonID]int) int {
+	m := 1 << 30
+	for _, p := range e.People {
+		if c, ok := idx[p]; ok && c < m {
+			m = c
+		}
+	}
+	return m
+}
+
+// describe — полная подпись события для сноски.
+func (r *layoutResult) describe(e model.Event) string {
+	parts := []string{model.FormatHM(e.Start) + "–" + model.FormatHM(e.End) + " " + strings.TrimSpace(e.Title)}
+	var who []string
+	for _, p := range e.People {
+		if r.d.Present(p) {
+			who = append(who, r.fam.Name(p))
+		}
+	}
+	if len(who) > 0 {
+		parts = append(parts, strings.Join(who, ", "))
+	}
+	if h := helpText(e, r.fam); h != "" {
+		parts = append(parts, h)
+	}
+	if e.TravelBefore > 0 || e.TravelAfter > 0 {
+		var t []string
+		if e.TravelBefore > 0 {
+			t = append(t, fmt.Sprintf("до %d мин", e.TravelBefore))
+		}
+		if e.TravelAfter > 0 {
+			t = append(t, fmt.Sprintf("после %d мин", e.TravelAfter))
+		}
+		parts = append(parts, "дорога "+strings.Join(t, ", "))
+	}
+	if n := strings.TrimSpace(e.Note); n != "" {
+		parts = append(parts, n)
+	}
+	return strings.Join(parts, " · ")
+}
+
+func helpText(e model.Event, fam model.Family) string {
+	if e.Help == nil || e.Help.From == "" || e.Help.To == "" {
+		return ""
+	}
+	return fam.Name(e.Help.From) + " → " + fam.Name(e.Help.To)
+}
+
+// ---------------------------------------------------------------- подпись в блоке
+
+const (
+	cbSize = 7.0
+	lineK  = 1.18
+	capK   = 0.76 // высота прописных (с запасом) в долях кегля
+	descK  = 0.22 // свисание р, у, д
+)
+
+type placed struct {
+	x, y float64 // начало базовой линии (в локальной системе блока)
+	s    string
+	size float64
+	bold bool
+}
+
+// label — подпись в локальной системе блока: x вдоль строки, y вниз по строкам.
+// Для повёрнутой подписи (узкий высокий блок) строка идёт снизу вверх.
+type label struct {
+	cb     [4]float64
+	hasCB  bool
+	ic     *icons.Icon
+	icX    float64
+	icY    float64
+	icSize float64
+	texts  []placed
+	rot    bool
+}
+
+type content struct {
+	title   string
+	details []string
+	ic      *icons.Icon
+}
+
+func (r *layoutResult) content(ev int) content {
+	e := r.d.Events[ev]
+	c := content{title: strings.TrimSpace(e.Title), ic: icons.Get(e.Icon)}
+	if c.title == "" {
+		c.title = "Без названия"
+	}
+	if h := helpText(e, r.fam); h != "" {
+		c.details = append(c.details, h)
+	}
+	if n := strings.TrimSpace(e.Note); n != "" {
+		c.details = append(c.details, n)
+	}
+	return c
+}
+
+// mode — что показывать в блоке.
+type mode uint8
+
+const (
+	mFull      mode = iota // название (со значком) и детали
+	mTitle                 // номер, название (значок — если влезает)
+	mTitleBare             // номер и название без значка
+	mNumber                // только номер
+)
+
+// layoutLabel раскладывает подпись в рамке w×h. ok=false — не помещается.
+func layoutLabel(w, h float64, c content, num int, size float64, m mode) (label, bool) {
+	pad := 2.5
+	if h < 16 || w < 16 {
+		pad = 1
+	}
+	if m == mNumber && h < 12 {
+		pad = 0.6
+	}
+	var lb label
+	cb := math.Min(cbSize, size*0.62)
+	indent := cb + 3
+	lb.hasCB = true
+	lb.cb = [4]float64{pad, pad + size*capK/2 - cb/2 + 0.3, pad + cb, pad + size*capK/2 + cb/2 + 0.3}
+	if c.ic != nil && (m == mFull || m == mTitle) {
+		lb.ic, lb.icSize = c.ic, size*0.85
+		lb.icX, lb.icY = pad+indent, pad+size*capK/2-lb.icSize/2
+		indent += lb.icSize + 3
+	}
+	prefix := ""
+	if num > 0 {
+		prefix = fmt.Sprintf("%d.", num)
+	}
+	y := pad + size*capK
+	bottom := y + descK*size
+	if m == mNumber {
+		if width(prefix, size, true) > w-pad-indent {
+			return lb, false
+		}
+		lb.texts = []placed{{pad + indent, y, prefix, size, true}}
+		bottom = y + 0.02*size // у цифр нет свисаний
+	} else {
+		t := c.title
+		if prefix != "" {
+			t = prefix + " " + t
+		}
+		ls, ok := wrap(t, w-pad-indent, w-2*pad, size, true)
+		if !ok {
+			return lb, false
+		}
+		for i, s := range ls {
+			x := pad
+			if i == 0 {
+				x += indent
+			}
+			lb.texts = append(lb.texts, placed{x, y, s, size, true})
+			bottom = y + descK*size
+			y += size * lineK
+		}
+		if m == mFull && len(c.details) > 0 {
+			ds := math.Max(size-2, 8)
+			y = bottom + size*0.2 + ds*capK
+			for _, dt := range c.details {
+				dl, ok := wrap(dt, w-2*pad, w-2*pad, ds, false)
+				if !ok {
+					return lb, false
+				}
+				for _, s := range dl {
+					lb.texts = append(lb.texts, placed{pad, y, s, ds, false})
+					bottom = y + descK*ds
+					y += ds * lineK
+				}
+			}
+		}
+	}
+	if bottom > h-pad*0.6+0.01 {
+		return lb, false
+	}
+	return lb, true
+}
+
+var titleSizes = []float64{12, 10.5, 9}
+
+// fit подбирает подпись блока. num=0: нужно всё (название и детали), иначе ok=false.
+// num>0: номер сноски в начале; можно показать меньше — полный текст будет в сноске.
+// В узком высоком блоке (альбомный лист, короткие события) подпись поворачивается.
+func (r *layoutResult) fit(bl block, num int) (label, bool) {
+	c := r.content(bl.ev)
+	w, h := bl.x1-bl.x0, bl.y1-bl.y0
+	frames := []bool{false}
+	if h > w*1.3 {
+		frames = append(frames, true)
+	}
+	attempt := func(m mode, sizes []float64) (label, bool) {
+		for _, sz := range sizes {
+			for _, rot := range frames {
+				fw, fh := w, h
+				if rot {
+					fw, fh = h, w
+				}
+				if lb, ok := layoutLabel(fw, fh, c, num, sz, m); ok {
+					lb.rot = rot
+					return lb, true
+				}
+			}
+		}
+		return label{}, false
+	}
+	if lb, ok := attempt(mFull, titleSizes); ok || num == 0 {
+		return lb, ok
+	}
+	for _, m := range []mode{mTitle, mTitleBare} {
+		if lb, ok := attempt(m, titleSizes); ok {
+			return lb, true
+		}
+	}
+	var small []float64
+	for sz := 11.0; sz >= 5; sz -= 0.5 {
+		small = append(small, sz)
+	}
+	if lb, ok := attempt(mNumber, small); ok {
+		return lb, true
+	}
+	// совсем крошечный блок: номер всё равно ставим, пусть и с выходом за край
+	return label{texts: []placed{{1, h/2 + 2, fmt.Sprintf("%d.", num), 5, true}}}, true
+}
+
+// place переводит подпись из локальной системы блока в координаты листа.
+func (b *builder) place(bl block, lb label) {
+	pt := func(x, y float64) (float64, float64) {
+		if lb.rot { // локальная ось x идёт вверх от левого нижнего угла
+			return bl.x0 + y, bl.y1 - x
+		}
+		return bl.x0 + x, bl.y0 + y
+	}
+	if lb.hasCB {
+		x0, y0 := pt(lb.cb[0], lb.cb[1])
+		x1, y1 := pt(lb.cb[2], lb.cb[3])
+		b.rect(math.Min(x0, x1), math.Min(y0, y1), math.Max(x0, x1), math.Max(y0, y1), 0.7, false)
+	}
+	if lb.ic != nil {
+		for i, l := range lb.ic.Lines {
+			pts := make([]Pt, len(l))
+			for j, q := range l {
+				x, y := pt(lb.icX+q.X*lb.icSize, lb.icY+q.Y*lb.icSize)
+				pts[j] = Pt{x, y}
+			}
+			b.page.Items = append(b.page.Items, Item{Kind: KPoly, Pts: pts, Closed: lb.ic.Closed[i], Width: 0.6})
+		}
+	}
+	for _, t := range lb.texts {
+		if t.s == "" {
+			continue
+		}
+		x, y := pt(t.x, t.y)
+		b.page.Items = append(b.page.Items, Item{Kind: KText, X0: x, Y0: y, Text: t.s, Size: t.size, Bold: t.bold, Rot: lb.rot})
+	}
+}
+
+// ---------------------------------------------------------------- вывод
+
+func (r *layoutResult) emit(b *builder) {
+	g := r.g
+	// часы
+	step := 60
+	if g.slotLen()*60 < 26 && !g.land || g.slotLen()*60 < 28 && g.land {
+		step = 120
+	}
+	for m := (g.start + 59) / 60 * 60; m <= g.end; m += 60 {
+		t := g.tpos(m)
+		if (m-g.start)%step != 0 && m != g.end {
+			continue
+		}
+		s := model.FormatHM(m)
+		if g.land {
+			w := width(s, 9, false)
+			x := t - w/2
+			x = math.Max(x, g.x0-w/2)
+			x = math.Min(x, g.x1-w+w/2)
+			b.text(x, g.y0-5, s, 9, false)
+		} else {
+			w := width(s, 9, false)
+			b.text(g.x0-4-w, t+3.2, s, 9, false)
+		}
+	}
+	// линии времени: час — сплошная, полчаса — пунктир
+	for m := g.start + 30; m < g.end; m += 30 {
+		t := g.tpos(m)
+		if m%60 == 0 {
+			if g.land {
+				b.line(t, g.y0, t, g.y1, 0.5)
+			} else {
+				b.line(g.x0, t, g.x1, t, 0.5)
+			}
+		} else {
+			if g.land {
+				b.line(t, g.y0, t, g.y1, 0.3, 1, 2)
+			} else {
+				b.line(g.x0, t, g.x1, t, 0.3, 1, 2)
+			}
+		}
+	}
+	// разделители участников и подписи
+	for i := 0; i < g.n; i++ {
+		p0, p1 := g.ppos(float64(i)), g.ppos(float64(i+1))
+		if i > 0 {
+			if g.land {
+				b.line(g.x0-r.gutter+2, p0, g.x1, p0, 0.6)
+			} else {
+				b.line(p0, g.y0-r.headH+2, p0, g.y1, 0.6)
+			}
+		}
+		if g.land {
+			ls, _ := wrap(r.names[i], r.gutter-8, r.gutter-8, r.nameSize, true)
+			lh := r.nameSize * 1.15
+			y := (p0+p1)/2 - float64(len(ls))*lh/2 + r.nameSize*0.85
+			for _, s := range ls {
+				b.text(g.x0-r.gutter+4, y, s, r.nameSize, true)
+				y += lh
+			}
+		} else {
+			ls, _ := wrap(r.names[i], p1-p0-6, p1-p0-6, r.nameSize, true)
+			lh := r.nameSize * 1.15
+			y := g.y0 - r.headH + 4 + r.nameSize*0.85 + (r.headH-8-float64(len(ls))*lh)/2
+			for _, s := range ls {
+				b.text((p0+p1)/2-width(s, r.nameSize, true)/2, y, s, r.nameSize, true)
+				y += lh
+			}
+		}
+	}
+	b.rect(g.x0, g.y0, g.x1, g.y1, 0.8, false)
+	if g.land {
+		b.line(g.x0-r.gutter+2, g.y0, g.x0, g.y0, 0.8)
+		b.line(g.x0-r.gutter+2, g.y1, g.x0, g.y1, 0.8)
+	} else {
+		b.line(g.x0, g.y0-r.headH+2, g.x0, g.y0, 0.8)
+		b.line(g.x1, g.y0-r.headH+2, g.x1, g.y0, 0.8)
+	}
+
+	// дорога — пунктирные рамки до и после блока
+	for _, bl := range r.blocks {
+		e := r.d.Events[bl.ev]
+		if e.TravelBefore > 0 {
+			x0, y0, x1, y1 := g.rect(e.Start-e.TravelBefore, e.Start, bl.p0, bl.p1)
+			b.rect(x0+3, y0+1, x1-3, y1-1, 0.5, false, 2, 1.5)
+		}
+		if e.TravelAfter > 0 {
+			x0, y0, x1, y1 := g.rect(e.End, e.End+e.TravelAfter, bl.p0, bl.p1)
+			b.rect(x0+3, y0+1, x1-3, y1-1, 0.5, false, 2, 1.5)
+		}
+	}
+	// связь несоседних частей одного события — пунктир между ними (под блоками)
+	byEv := map[int][]block{}
+	for _, bl := range r.blocks {
+		byEv[bl.ev] = append(byEv[bl.ev], bl)
+	}
+	for _, bls := range byEv {
+		for i := 0; i+1 < len(bls); i++ {
+			a, c := bls[i], bls[i+1]
+			if g.land {
+				x := (math.Max(a.x0, c.x0) + math.Min(a.x1, c.x1)) / 2
+				b.line(x, a.y1, x, c.y0, 0.9, 3, 2)
+			} else {
+				y := (math.Max(a.y0, c.y0) + math.Min(a.y1, c.y1)) / 2
+				b.line(a.x1, y, c.x0, y, 0.9, 3, 2)
+			}
+		}
+	}
+	// блоки событий
+	for _, bl := range r.blocks {
+		b.rect(bl.x0, bl.y0, bl.x1, bl.y1, 1, true)
+		lb, _ := r.fit(bl, r.numbers[bl.ev])
+		b.place(bl, lb)
+	}
+}
+
+// ---------------------------------------------------------------- сноски
+
+type fnLayout struct {
+	size  float64
+	cols  int
+	lines [][]string // по сноскам
+	h     float64
+}
+
+func layoutNotes(ns []footnote, w float64, size float64, cols int) fnLayout {
+	l := fnLayout{size: size, cols: cols}
+	colW := (w - float64(cols-1)*12) / float64(cols)
+	lh := size * 1.2
+	heights := make([]float64, len(ns))
+	for i, n := range ns {
+		ind := width("00.", size, true) + 3
+		ls, ok := wrap(n.text, colW-ind, colW-ind, size, false)
+		if !ok { // очень длинное слово — режем по символам, но без потери текста
+			ls = hardWrap(n.text, colW-ind, size)
+		}
+		l.lines = append(l.lines, ls)
+		heights[i] = float64(len(ls)) * lh
+	}
+	// колонки заполняются сверху вниз; высота — максимальная колонка
+	per := (len(ns) + cols - 1) / cols
+	for c := 0; c < cols; c++ {
+		h := 0.0
+		for i := c * per; i < (c+1)*per && i < len(ns); i++ {
+			h += heights[i]
+		}
+		l.h = math.Max(l.h, h)
+	}
+	return l
+}
+
+// hardWrap — перенос по символам для слов длиннее строки (ссылки и т. п.).
+func hardWrap(s string, w, size float64) []string {
+	var out []string
+	cur := ""
+	for _, r := range s {
+		if width(cur+string(r), size, false) > w && cur != "" {
+			out = append(out, cur)
+			cur = ""
+			if r == ' ' {
+				continue
+			}
+		}
+		cur += string(r)
+	}
+	if cur != "" {
+		out = append(out, cur)
+	}
+	return out
+}
+
+var noteVariants = []struct {
+	size float64
+	cols int
+}{{10, 1}, {9, 1}, {9, 2}, {8, 2}, {7, 2}, {7, 3}, {6, 3}}
+
+func chooseNotes(ns []footnote, w, maxH float64) fnLayout {
+	var l fnLayout
+	for _, v := range noteVariants {
+		l = layoutNotes(ns, w, v.size, v.cols)
+		if l.h <= maxH {
+			return l
+		}
+	}
+	return l
+}
+
+func footnoteHeight(ns []footnote, w, maxH float64) float64 {
+	if len(ns) == 0 {
+		return 0
+	}
+	return math.Min(chooseNotes(ns, w, maxH).h, maxH) + 10
+}
+
+// drawFootnotes возвращает занятую высоту и число сносок, которые не поместились
+// (о них на листе пишется прямо, а не молча).
+func drawFootnotes(b *builder, ns []footnote, x0, y0, x1, maxH float64) (float64, int) {
+	if len(ns) == 0 {
+		return 0, 0
+	}
+	l := chooseNotes(ns, x1-x0, maxH)
+	lh := l.size * 1.2
+	colW := (x1 - x0 - float64(l.cols-1)*12) / float64(l.cols)
+	per := (len(ns) + l.cols - 1) / l.cols
+	ind := width("00.", l.size, true) + 3
+	limit := y0 + maxH
+	lost := 0
+	reserve := 0.0
+	if l.h > maxH {
+		reserve = lh // строка «не поместилось»
+	}
+	maxY := y0
+	for c := 0; c < l.cols; c++ {
+		x := x0 + float64(c)*(colW+12)
+		y := y0 + l.size
+		for i := c * per; i < (c+1)*per && i < len(ns); i++ {
+			if y+float64(len(l.lines[i])-1)*lh > limit-reserve {
+				lost++
+				continue
+			}
+			b.text(x, y, fmt.Sprintf("%d.", ns[i].n), l.size, true)
+			for _, s := range l.lines[i] {
+				b.text(x+ind, y, s, l.size, false)
+				y += lh
+			}
+		}
+		maxY = math.Max(maxY, y)
+	}
+	if lost > 0 {
+		b.text(x0, maxY+l.size*0.2, fmt.Sprintf("Не поместилось сносок: %d — полные подписи в приложении.", lost), l.size, true)
+		maxY += lh
+	}
+	return maxY - y0, lost
+}
