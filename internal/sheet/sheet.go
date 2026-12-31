@@ -233,7 +233,7 @@ func Build(d model.Day, fam model.Family, s grid.Settings, cols []model.PersonID
 	fnH := 0.0
 	var res *layoutResult
 	for iter := 0; iter < 6; iter++ {
-		res = layoutGrid(pres, fam, cols, names, start, end, land, M, top, W, H-M-notesH-fnH)
+		res = layoutGrid(pres, fam, cols, names, start, end, land, s.Clock24, M, top, W, H-M-notesH-fnH)
 		need := footnoteHeight(res.notes, W-2*M, maxFootH(H, top, M, notesH))
 		if need <= fnH+0.01 {
 			break
@@ -318,6 +318,7 @@ type block struct {
 }
 
 type layoutResult struct {
+	h24        bool
 	g          geom
 	d          model.Day
 	fam        model.Family
@@ -338,8 +339,8 @@ type footnote struct {
 }
 
 func layoutGrid(d model.Day, fam model.Family, cols []model.PersonID, names []string, start, end int,
-	land bool, M, top, W, bottom float64) *layoutResult {
-	r := &layoutResult{d: d, fam: fam, cols: cols, names: names}
+	land, h24 bool, M, top, W, bottom float64) *layoutResult {
+	r := &layoutResult{d: d, fam: fam, cols: cols, names: names, h24: h24}
 	n := len(cols)
 	if land {
 		// Слева — имена (до двух строк), сверху — часы.
@@ -516,7 +517,7 @@ func firstCol(e model.Event, idx map[model.PersonID]int) int {
 
 // describe — полная подпись события для сноски.
 func (r *layoutResult) describe(e model.Event) string {
-	parts := []string{model.FormatHM(e.Start) + "–" + model.FormatHM(e.End) + " " + strings.TrimSpace(e.Title)}
+	parts := []string{model.FormatRange(e.Start, e.End, r.h24) + " " + strings.TrimSpace(e.Title)}
 	var who []string
 	for _, p := range e.People {
 		if r.d.Present(p) {
@@ -775,7 +776,7 @@ func (r *layoutResult) emit(b *builder) {
 		if (m-g.start)%step != 0 && m != g.end {
 			continue
 		}
-		s := model.FormatHM(m)
+		s := model.FormatHour(m, r.h24)
 		if g.land {
 			w := width(s, 9, false)
 			x := t - w/2

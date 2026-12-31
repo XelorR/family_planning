@@ -12,6 +12,7 @@ import (
 	"gioui.org/font"
 	"gioui.org/io/key"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
@@ -84,6 +85,7 @@ type appUI struct {
 	btnApply, btnPick widget.Clickable
 	startEd, endEd    widget.Editor
 	btnRange          widget.Clickable
+	btnClock          widget.Clickable
 	folderStatus      string
 	pickMu            sync.Mutex
 	picking           bool
@@ -549,7 +551,7 @@ func (a *appUI) nameBar(gtx layout.Context) layout.Dimensions {
 	n := a.naming
 	label := "Новое событие"
 	if n.create {
-		label = fmt.Sprintf("%s–%s · %s", model.FormatHM(n.start), model.FormatHM(n.end), joinNames(a, n.people))
+		label = fmt.Sprintf("%s · %s", model.FormatRange(n.start, n.end, a.pl.Settings.Clock24), joinNames(a, n.people))
 	} else {
 		label = "Переименовать"
 	}
@@ -593,7 +595,7 @@ func (a *appUI) selectionBar(gtx layout.Context) layout.Dimensions {
 		return layout.Dimensions{}
 	}
 	e := a.pl.Day.Events[i]
-	info := fmt.Sprintf("%s   %s–%s · %s", e.Title, model.FormatHM(e.Start), model.FormatHM(e.End), joinNames(a, e.People))
+	info := fmt.Sprintf("%s   %s · %s", e.Title, model.FormatRange(e.Start, e.End, a.pl.Settings.Clock24), joinNames(a, e.People))
 	if model.Conflicts(a.pl.Day)[e.ID] {
 		info += "   · пересекается с другим делом"
 	}
@@ -769,6 +771,11 @@ func (a *appUI) settingsPanel(gtx layout.Context) layout.Dimensions {
 	if a.btnRange.Clicked(gtx) {
 		a.applyRange()
 	}
+	if a.btnClock.Clicked(gtx) {
+		s := a.pl.Settings
+		s.Clock24 = !s.Clock24
+		a.pl.SetSettings(s)
+	}
 
 	a.pickMu.Lock()
 	picking := a.picking
@@ -831,8 +838,23 @@ func (a *appUI) settingsPanel(gtx layout.Context) layout.Dimensions {
 				}),
 			)
 		},
+		a.heading("Формат времени", "12 часов с AM/PM проще для детей: «3 PM» вместо «15:00». Действует на экран и печать на всех устройствах."),
+		func(gtx layout.Context) layout.Dimensions {
+			h24 := a.pl.Settings.Clock24
+			label := "Сейчас: 12 часов (AM/PM) — переключить на 24 часа"
+			if h24 {
+				label = "Сейчас: 24 часа — переключить на 12 часов (AM/PM)"
+			}
+			return a.button(gtx, &a.btnClock, label, false, true)
+		},
 		a.heading("О программе", ""),
 		a.note(fmt.Sprintf("Версия %s · холодный старт: %s", version, start)),
+		func(gtx layout.Context) layout.Dimensions {
+			if d := keyboardDiag(); d != "" {
+				return a.note(d)(gtx)
+			}
+			return layout.Dimensions{}
+		},
 		a.note("Подсказки: рамка мышью — новое событие; на телефоне — долгое нажатие. Двойной щелчок или F2 — переименовать. Delete — удалить. Ctrl+Z / Ctrl+Shift+Z — отмена и повтор. PageUp / PageDown — соседний день. Ctrl+P — печать."),
 		func(gtx layout.Context) layout.Dimensions {
 			return a.button(gtx, &a.btnClose, "Готово", false, true)
@@ -907,14 +929,22 @@ func (a *appUI) processPick() {
 // ---------------------------------------------------------------- общие элементы панелей
 
 func (a *appUI) panelList(gtx layout.Context, rows []layout.Widget) layout.Dimensions {
-	return layout.Inset{Top: 8, Left: 16, Right: 16, Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		if gtx.Constraints.Max.X > gtx.Dp(720) {
-			gtx.Constraints.Max.X = gtx.Dp(720)
-		}
-		return material.List(a.th, &a.panelScroll).Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
-			return layout.Inset{Bottom: 10}.Layout(gtx, rows[i])
-		})
+	// Панель занимает всё окно; текст — колонкой не шире 880 dp по центру, чтобы строки
+	// на широком мониторе не растягивались до нечитаемой длины.
+	full := gtx.Constraints.Max
+	w := full.X - gtx.Dp(32)
+	if max := gtx.Dp(880); w > max {
+		w = max
+	}
+	if w < 0 {
+		w = 0
+	}
+	defer op.Offset(image.Pt((full.X-w)/2, gtx.Dp(8))).Push(gtx.Ops).Pop()
+	gtx.Constraints = layout.Constraints{Max: image.Pt(w, maxInt(0, full.Y-gtx.Dp(16)))}
+	material.List(a.th, &a.panelScroll).Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
+		return layout.Inset{Bottom: 10}.Layout(gtx, rows[i])
 	})
+	return layout.Dimensions{Size: full}
 }
 
 func (a *appUI) heading(title, sub string) layout.Widget {
@@ -946,4 +976,11 @@ func (a *appUI) noteColor(s string, c colorT) layout.Widget {
 		l.Color = c
 		return l.Layout(gtx)
 	}
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }

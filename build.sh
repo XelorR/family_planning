@@ -379,7 +379,8 @@ build_linux() {
   rm -rf "$BUILD/linux"; mkdir -p "$stage"
   log "go build (Linux: Wayland + X11; Vulkan, при его отсутствии — OpenGL ES)"
   local blog="$BUILD/linux/go-build.log"
-  if ! (cd "$ROOT" && CGO_ENABLED=1 go build -trimpath -ldflags "$(go_ldflags)" -o "$stage/family-planner" "$PKG") > "$blog" 2>&1; then
+  # app.ID — Wayland app_id: по нему окружение находит .desktop и значок окна
+  if ! (cd "$ROOT" && CGO_ENABLED=1 go build -trimpath -ldflags "$(go_ldflags) -X gioui.org/app.ID=$APP_ID" -o "$stage/family-planner" "$PKG") > "$blog" 2>&1; then
     cat "$blog" >&2
     # pkg-config/pkgconf: «Package 'x' … not found», «Package x was not found», «No package 'x' found»
     local -a mods=()
@@ -392,11 +393,18 @@ build_linux() {
     fi
     die "go build для Linux не удался (см. build/linux/go-build.log)"
   fi
-  cat > "$stage/family-planner.desktop" <<EOF
+  # Значок и ярлык. Имя .desktop совпадает с app_id, иначе Wayland не сопоставит окно с ярлыком.
+  cp -r "$ROOT/assets/icon/hicolor" "$stage/icons"
+  cp "$ROOT/packaging/linux/install-desktop.sh" "$stage/"
+  chmod +x "$stage/install-desktop.sh"
+  cat > "$stage/$APP_ID.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Семейный планировщик
+Comment=План дня для всей семьи
 Exec=family-planner
+Icon=$APP_ID
+StartupWMClass=$APP_ID
 Terminal=false
 Categories=Office;Calendar;
 EOF
@@ -416,7 +424,7 @@ build_windows() {
   rm -rf "$tmp"; mkdir -p "$tmp" "$DIST"
   log "gogio (Windows: чистый Go без cgo, манифест DPI встраивается)"
   # имя без точек: см. clean_syso
-  if ! (cd "$ROOT" && gogio -target windows -arch amd64 -ldflags "$(go_ldflags)" -o "$tmp/FamilyPlanner.exe" "$PKG"); then
+  if ! (cd "$ROOT" && gogio -target windows -arch amd64 -icon "$ROOT/assets/icon/appicon.png" -ldflags "$(go_ldflags)" -o "$tmp/FamilyPlanner.exe" "$PKG"); then
     clean_syso
     die "gogio для Windows не удался"
   fi

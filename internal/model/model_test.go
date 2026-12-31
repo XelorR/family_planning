@@ -44,3 +44,33 @@ func TestDayJSONRoundTrip(t *testing.T) {
 		t.Fatal("Clone не глубокий")
 	}
 }
+
+func TestTimeFormats(t *testing.T) {
+	cases := []struct {
+		m        int
+		t12, h12 string
+	}{
+		{0, "12:00 AM", "12 AM"}, {7 * 60, "7:00 AM", "7 AM"}, {12 * 60, "12:00 PM", "12 PM"},
+		{15*60 + 30, "3:30 PM", "3:30 PM"}, {21 * 60, "9:00 PM", "9 PM"}, {24 * 60, "12:00 AM", "12 AM"},
+	}
+	for _, c := range cases {
+		if g := FormatTime(c.m, false); g != c.t12 {
+			t.Errorf("FormatTime(%d) = %q, want %q", c.m, g, c.t12)
+		}
+		if g := FormatHour(c.m, false); g != c.h12 {
+			t.Errorf("FormatHour(%d) = %q, want %q", c.m, g, c.h12)
+		}
+	}
+	if g := FormatHour(15*60, true); g != "15:00" {
+		t.Error(g)
+	}
+	if g := FormatRange(15*60, 16*60+30, false); g != "3:00–4:30 PM" {
+		t.Error(g)
+	}
+	if g := FormatRange(11*60+30, 12*60+15, false); g != "11:30 AM–12:15 PM" {
+		t.Error(g)
+	}
+	if g := FormatRange(15*60, 16*60+30, true); g != "15:00–16:30" {
+		t.Error(g)
+	}
+}

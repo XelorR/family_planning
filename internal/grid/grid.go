@@ -16,6 +16,9 @@ type Settings struct {
 	DayStart int `json:"dayStart"`
 	DayEnd   int `json:"dayEnd"`
 	Step     int `json:"step"`
+	// Clock24 — 24-часовой формат времени. По умолчанию — 12 часов с AM/PM:
+	// детям проще понять «3 PM», чем «15:00». Общая настройка семьи (settings.json).
+	Clock24 bool `json:"clock24,omitempty"`
 }
 
 func DefaultSettings() Settings { return Settings{DayStart: 7 * 60, DayEnd: 21 * 60, Step: 15} }

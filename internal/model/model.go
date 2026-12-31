@@ -161,6 +161,53 @@ func FormatHM(m int) string {
 	return fmt.Sprintf("%d:%02d", m/60, m%60)
 }
 
+// h12 — час в 12-часовом формате и суффикс AM/PM. 0:00 и 24:00 — 12 AM, 12:00 — 12 PM.
+func h12(m int) (h, mm int, suffix string) {
+	if m < 0 {
+		m = 0
+	}
+	m %= MinutesPerDay
+	h, mm, suffix = m/60, m%60, "AM"
+	if h >= 12 {
+		suffix = "PM"
+	}
+	if h %= 12; h == 0 {
+		h = 12
+	}
+	return h, mm, suffix
+}
+
+// FormatTime: «15:30» или «3:30 PM».
+func FormatTime(m int, h24 bool) string {
+	if h24 {
+		return FormatHM(m)
+	}
+	h, mm, suf := h12(m)
+	return fmt.Sprintf("%d:%02d %s", h, mm, suf)
+}
+
+// FormatHour — подпись на линейке: «15:00» или «3 PM» (для целого часа).
+func FormatHour(m int, h24 bool) string {
+	if h24 || m%60 != 0 {
+		return FormatTime(m, h24)
+	}
+	h, _, suf := h12(m)
+	return fmt.Sprintf("%d %s", h, suf)
+}
+
+// FormatRange: «15:00–16:30», «3:00–4:30 PM» или «11:30 AM–12:15 PM».
+func FormatRange(s, e int, h24 bool) string {
+	if h24 {
+		return FormatHM(s) + "–" + FormatHM(e)
+	}
+	hs, ms, ss := h12(s)
+	_, _, se := h12(e)
+	if ss == se {
+		return fmt.Sprintf("%d:%02d–%s", hs, ms, FormatTime(e, false))
+	}
+	return FormatTime(s, false) + "–" + FormatTime(e, false)
+}
+
 var weekdays = [...]string{"воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"}
 var months = [...]string{"января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"}
 

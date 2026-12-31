@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><rect width="1024" height="1024" rx="224" fill="#5F4BA0"/><g transform="translate(0.0 -12.0) scale(1)">
+<defs><clipPath id="page"><rect x="200" y="240" width="624" height="600" rx="72"/></clipPath></defs>
+<rect x="200" y="240" width="624" height="600" rx="72" fill="#FFF"/>
+<g clip-path="url(#page)"><rect x="200" y="240" width="624" height="160" fill="#F2B544"/>
+<circle cx="300" cy="560" r="54" fill="#17365D"/><rect x="225.0" y="626" width="150" height="300" rx="75.0" fill="#17365D"/>
+<circle cx="457" cy="560" r="54" fill="#7E6BC4"/><rect x="382.0" y="626" width="150" height="300" rx="75.0" fill="#7E6BC4"/>
+<circle cx="604" cy="640" r="42" fill="#2E9C8A"/><rect x="545.0" y="692" width="118" height="300" rx="59.0" fill="#2E9C8A"/>
+<circle cx="732" cy="640" r="42" fill="#E2725B"/><rect x="673.0" y="692" width="118" height="300" rx="59.0" fill="#E2725B"/>
+</g>
+<rect x="338" y="196" width="44" height="104" rx="22" fill="#17365D" stroke="#FFF" stroke-width="10"/>
+<rect x="642" y="196" width="44" height="104" rx="22" fill="#17365D" stroke="#FFF" stroke-width="10"/>
+</g></svg>

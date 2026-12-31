@@ -13,6 +13,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/text"
+	"gioui.org/unit"
 
 	"familyplanner/internal/grid"
 	"familyplanner/internal/icons"
@@ -54,22 +55,43 @@ func (g *gridView) setupLayout(gtx layout.Context, a *appUI, size image.Point) {
 	cols := p.Columns()
 	start, end := grid.Range(p.Settings, p.Day)
 	l := grid.Layout{Cols: cols, Start: start, End: end, Step: p.Settings.Step, Transposed: a.cfg.Transposed}
+	// Сетка занимает всё окно:
+	//  - участники всегда делят доступную ширину (высоту в повёрнутом виде) поровну, чтобы
+	//    все колонки были видны сразу, в том числе на телефоне; прокрутка по участникам
+	//    появляется, только если колонка стала бы уже minCol;
+	//  - ось времени растягивается, если день помещается целиком, и прокручивается,
+	//    если шаг сетки стал бы мельче minSlot.
+	n := len(cols)
+	narrow := size.X < gtx.Dp(600)
+	minSlot := float32(gtx.Dp(18))
+	slots := float32(1)
+	if p.Settings.Step > 0 && end > start {
+		slots = float32((end - start) / p.Settings.Step)
+	}
+	fill := func(avail int, min float32, parts float32) float32 {
+		if parts <= 0 {
+			return min
+		}
+		return maxf(min, float32(avail)/parts)
+	}
 	if l.Transposed {
-		g.origin = image.Pt(gtx.Dp(84), gtx.Dp(26))
-		g.vp = size.Sub(g.origin)
-		l.SlotPx = float32(gtx.Dp(18))
-		l.ColPx = float32(gtx.Dp(64))
-		if n := len(cols); n > 0 && float32(g.vp.Y)/float32(n) > l.ColPx {
-			l.ColPx = float32(g.vp.Y) / float32(n)
+		labelW := 84
+		if narrow {
+			labelW = 64
 		}
+		g.origin = image.Pt(gtx.Dp(unit.Dp(labelW)), gtx.Dp(26))
+		g.vp = size.Sub(g.origin)
+		l.SlotPx = fill(g.vp.X, minSlot, slots)
+		l.ColPx = fill(g.vp.Y, float32(gtx.Dp(40)), float32(n))
 	} else {
-		g.origin = image.Pt(gtx.Dp(48), gtx.Dp(34))
-		g.vp = size.Sub(g.origin)
-		l.SlotPx = float32(gtx.Dp(18))
-		l.ColPx = float32(gtx.Dp(110))
-		if n := len(cols); n > 0 && float32(g.vp.X)/float32(n) > l.ColPx {
-			l.ColPx = float32(g.vp.X) / float32(n)
+		rulerW := 52
+		if narrow {
+			rulerW = 40
 		}
+		g.origin = image.Pt(gtx.Dp(unit.Dp(rulerW)), gtx.Dp(34))
+		g.vp = size.Sub(g.origin)
+		l.SlotPx = fill(g.vp.Y, minSlot, slots)
+		l.ColPx = fill(g.vp.X, float32(gtx.Dp(44)), float32(n))
 	}
 	scale := float32(gtx.Dp(1))
 	g.ctl.Gap, g.ctl.LaneShift, g.ctl.Edge, g.ctl.TouchEdge, g.ctl.Slop = 2*scale, 10*scale, 6*scale, 14*scale, 8*scale
@@ -371,7 +393,7 @@ func (g *gridView) drawFrame(gtx layout.Context, a *appUI, s, e, c0, c1 int) {
 	l := g.l
 	r := irect(l.RectTP(l.TimePx(s), l.TimePx(e), float32(c0)*l.ColPx, float32(c1+1)*l.ColPx)).Inset(gtx.Dp(2))
 	box(gtx.Ops, r, gtx.Dp(6), alpha(colBrand40, 0x80), colBrand80, float32(gtx.Dp(2)))
-	textIn(gtx, a.th, r, gtx.Dp(4), 12, model.FormatHM(s)+"–"+model.FormatHM(e), colBrand80, 1, true, text.Start)
+	textIn(gtx, a.th, r, gtx.Dp(4), 12, model.FormatRange(s, e, a.pl.Settings.Clock24), colBrand80, 1, true, text.Start)
 }
 
 // drawLinks соединяет соседние части события тонкой линией на уровне его начала.
@@ -429,7 +451,7 @@ func (g *gridView) drawPart(gtx layout.Context, a *appUI, e model.Event, p grid.
 	}
 	lines := []string{title}
 	if r.Dy() > gtx.Dp(34) || l.Transposed {
-		meta := model.FormatHM(e.Start) + "–" + model.FormatHM(e.End)
+		meta := model.FormatRange(e.Start, e.End, a.pl.Settings.Clock24)
 		if e.Help != nil {
 			meta += " · " + a.pl.Family.Name(e.Help.From) + " → " + a.pl.Family.Name(e.Help.To)
 		}
@@ -473,7 +495,7 @@ func (g *gridView) drawRuler(gtx layout.Context, a *appUI) {
 		if l.Transposed {
 			align = text.Start
 		}
-		textIn(gtx, a.th, r, 0, 11, model.FormatHM(m), colMuted, 1, false, align)
+		textIn(gtx, a.th, r, 0, 11, model.FormatHour(m, a.pl.Settings.Clock24), colMuted, 1, false, align)
 	}
 }
 
