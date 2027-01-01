@@ -359,7 +359,19 @@ func extract(archive, dst string, strip int) error {
 		}
 		return p, true
 	}
-	if strings.HasSuffix(archive, ".zip") {
+	isZip := false
+	switch strings.ToLower(filepath.Ext(archive)) {
+	case ".zip", ".aar", ".jar":
+		isZip = true
+	default:
+		if h, err := os.Open(archive); err == nil {
+			var magic [4]byte
+			n, _ := h.Read(magic[:])
+			h.Close()
+			isZip = n >= 2 && magic[0] == 'P' && magic[1] == 'K'
+		}
+	}
+	if isZip {
 		zr, err := zip.OpenReader(archive)
 		if err != nil {
 			return err

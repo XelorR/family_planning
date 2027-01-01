@@ -139,9 +139,11 @@ func (b *Build) buildAndroid(fl flavor) (string, error) {
 		}
 		return nil
 	})
-	os.WriteFile(filepath.Join(out, "classes.txt"), []byte(argFile(classes)), 0o644)
-	if err := run(cmdOpt{env: env}, bt(bat("d8")), "--release", "--min-api", strconv.Itoa(androidMinSDK), "--lib", ajar,
-		"--output", filepath.Join(out, "dex"), "@"+filepath.Join(out, "classes.txt"), filepath.Join(aar, "classes.jar")); err != nil {
+	// d8 не понимает кавычки в @-файле, поэтому пути относительные от out
+	// (в них нет пробелов даже если путь к проекту с пробелами).
+	os.WriteFile(filepath.Join(out, "classes.txt"), []byte(argFileRel(classes, out)), 0o644)
+	if err := run(cmdOpt{dir: out, env: env}, bt(bat("d8")), "--release", "--min-api", strconv.Itoa(androidMinSDK), "--lib", ajar,
+		"--output", "dex", "@classes.txt", filepath.Join("aar", "classes.jar")); err != nil {
 		return "", err
 	}
 	dex := filepath.Join(out, "dex", "classes.dex")
@@ -198,11 +200,23 @@ func emptyDir(d string) bool {
 	return empty
 }
 
-// argFile — файл параметров javac/d8: пути в кавычках (пробелы в пути проекта).
+// argFile — файл параметров javac: пути в кавычках (пробелы в пути проекта).
 func argFile(paths []string) string {
 	var sb strings.Builder
 	for _, p := range paths {
 		sb.WriteString(`"` + strings.ReplaceAll(filepath.ToSlash(p), `"`, `\"`) + "\"\n")
+	}
+	return sb.String()
+}
+
+// argFileRel — файл параметров d8: без кавычек, пути относительно base.
+func argFileRel(paths []string, base string) string {
+	var sb strings.Builder
+	for _, p := range paths {
+		if rel, err := filepath.Rel(base, p); err == nil {
+			p = rel
+		}
+		sb.WriteString(filepath.ToSlash(p) + "\n")
 	}
 	return sb.String()
 }

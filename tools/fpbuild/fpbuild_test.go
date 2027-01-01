@@ -1,7 +1,10 @@
 package main
 
 import (
+	"archive/tar"
+	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -200,6 +203,47 @@ func TestELFDeps(t *testing.T) {
 	}
 	if !verLess("2.9", "2.34") || verLess("2.34", "2.34") || !verLess("", "2.1") {
 		t.Error("verLess")
+	}
+}
+
+func TestExtractAARAndTarGz(t *testing.T) {
+	d := t.TempDir()
+	aar := filepath.Join(d, "lib.aar")
+	f, err := os.Create(aar)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(f)
+	w, _ := zw.Create("jni/arm64-v8a/libgio.so")
+	w.Write([]byte("so"))
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if err := extract(aar, filepath.Join(d, "aar-out"), 0); err != nil {
+		t.Fatalf("extract .aar: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(d, "aar-out", "jni", "arm64-v8a", "libgio.so")); err != nil || string(b) != "so" {
+		t.Fatalf("extract .aar: %q, %v", b, err)
+	}
+
+	tgz := filepath.Join(d, "tool.tar.gz")
+	f, err = os.Create(tgz)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	tw.WriteHeader(&tar.Header{Name: "top/bin/x", Mode: 0o755, Size: 1})
+	tw.Write([]byte("x"))
+	tw.Close()
+	gz.Close()
+	f.Close()
+	if err := extract(tgz, filepath.Join(d, "tar-out"), 1); err != nil {
+		t.Fatalf("extract .tar.gz: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(d, "tar-out", "bin", "x")); err != nil || string(b) != "x" {
+		t.Fatalf("extract .tar.gz: %q, %v", b, err)
 	}
 }
 
