@@ -1,4 +1,4 @@
-// Семейный планировщик — сетка дня, печать, синхронизация. Gio.
+// Family Planner: the day grid, printing, synchronization. Built with Gio.
 package main
 
 import (
@@ -50,7 +50,7 @@ func run(w *app.Window, cfg config) error {
 			return e.Err
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
-			// Android 15+ рисует под системными панелями (edge-to-edge): отступаем сами.
+			// Android 15+ draws under the system bars (edge-to-edge), so we apply the insets ourselves.
 			layout.Inset{Top: e.Insets.Top, Bottom: e.Insets.Bottom, Left: e.Insets.Left, Right: e.Insets.Right}.Layout(gtx, a.Layout)
 			e.Frame(gtx.Ops)
 			if a.firstFrame == 0 {
@@ -60,18 +60,18 @@ func run(w *app.Window, cfg config) error {
 	}
 }
 
-// ---------------------------------------------------------------- локальные настройки
+// ---------------------------------------------------------------- local settings
 
-// config хранится на устройстве (не синхронизируется): где папка данных, вид сетки,
-// язык и код синхронизации в реальном времени (содержит ключ семьи — как пароль).
+// config is stored on the device (not synced): the data folder, the grid view,
+// the language and the real-time sync code (it contains the family key, treat it as a password).
 type config struct {
 	DataDir    string `json:"dataDir"`
 	Transposed bool   `json:"transposed"`
-	// PrintLandscape — последняя выбранная ориентация листа.
+	// PrintLandscape is the last chosen sheet orientation.
 	PrintLandscape bool `json:"printLandscape,omitempty"`
-	// Lang — "" как в системе, "en", "ru".
+	// Lang: "" follows the system, "en", "ru".
 	Lang string `json:"lang,omitempty"`
-	// SyncCode — код семьи для синхронизации в реальном времени ("" — выключена).
+	// SyncCode is the family code for real-time sync ("" means disabled).
 	SyncCode string `json:"syncCode,omitempty"`
 }
 
@@ -90,8 +90,8 @@ func configPath() string {
 	return ""
 }
 
-// privateDataDir — папка данных внутри программы: когда папка не выбрана, но включена
-// синхронизация через сервер, и всегда в сборке для Google Play.
+// privateDataDir is the data folder inside the app: used when no folder is chosen but
+// server sync is enabled, and always in the Google Play build.
 func privateDataDir() string {
 	if d := appDir(); d != "" {
 		return filepath.Join(d, "data")
@@ -120,9 +120,9 @@ func (c config) save() {
 	}
 }
 
-// ---------------------------------------------------------------- опрос папки
+// ---------------------------------------------------------------- folder polling
 
-// watcher раз в 2 с сравнивает отпечаток папки и сообщает изменившиеся файлы.
+// watcher compares the folder fingerprint every 2 s and reports changed files.
 type watcher struct {
 	mu    sync.Mutex
 	paths []string
@@ -174,7 +174,7 @@ func (wt *watcher) close() {
 	}
 }
 
-// ---------------------------------------------------------------- состояние
+// ---------------------------------------------------------------- state
 
 func newTheme() *material.Theme {
 	th := material.NewTheme()
@@ -188,7 +188,7 @@ func newTheme() *material.Theme {
 func today() string { return time.Now().Format(model.DateLayout) }
 
 func newAppUI(w *app.Window, cfg config) *appUI {
-	if h := systemLocaleHint(); h != "" { // Android: язык системы спрашиваем у Java, когда она готова
+	if h := systemLocaleHint(); h != "" { // Android: ask Java for the system language once it is ready
 		i18n.SetSystemLocale(h)
 		i18n.Set(i18n.Lang(cfg.Lang))
 		w.Option(app.Title(i18n.T("Family Planner")))
@@ -203,7 +203,7 @@ func newAppUI(w *app.Window, cfg config) *appUI {
 	}
 	var st *store.Store
 	if dir != "" {
-		// Только stat: календарь показывается сразу, пробная запись — в фоне.
+		// stat only: the calendar shows immediately, the probe write happens in the background.
 		var err error
 		if st, err = store.OpenFast(dir); err != nil {
 			a.folderStatus = err.Error()
@@ -219,8 +219,8 @@ func newAppUI(w *app.Window, cfg config) *appUI {
 	return a
 }
 
-// openStore переключает папку данных (nil — работа в памяти) и перезапускает
-// синхронизацию через сервер, если она включена.
+// openStore switches the data folder (nil means in-memory mode) and restarts
+// server synchronization if it is enabled.
 func (a *appUI) openStore(st *store.Store, date string) {
 	a.stopSync()
 	if a.pl != nil {

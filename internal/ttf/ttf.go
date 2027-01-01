@@ -1,5 +1,5 @@
-// Package ttf — минимальный разбор TrueType: метрики для вёрстки и подмножество для PDF.
-// Без внешних зависимостей; поддерживаются шрифты с контурами glyf (не CFF).
+// Package ttf is a minimal TrueType parser: metrics for layout and subsetting for PDF.
+// No external dependencies; fonts with glyf outlines (not CFF) are supported.
 package ttf
 
 import (
@@ -13,8 +13,8 @@ type Font struct {
 	data       []byte
 	tables     map[string][]byte
 	UnitsPerEm int
-	Ascent     int // hhea, единицы шрифта
-	Descent    int // отрицательное
+	Ascent     int // hhea, font units
+	Descent    int // negative
 	CapHeight  int
 	BBox       [4]int
 	ItalicAng  float64
@@ -172,12 +172,12 @@ func (f *Font) parseCmap() error {
 	return nil
 }
 
-// Glyph — номер глифа для символа; 0 (.notdef), если символа в шрифте нет.
+// Glyph returns the glyph index for a rune; 0 (.notdef) if the font lacks it.
 func (f *Font) Glyph(r rune) uint16 { return f.cmap[r] }
 
 func (f *Font) Has(r rune) bool { _, ok := f.cmap[r]; return ok }
 
-// Advance — ширина глифа в единицах шрифта.
+// Advance is the glyph width in font units.
 func (f *Font) Advance(g uint16) int {
 	if int(g) >= len(f.advances) {
 		return 0
@@ -185,7 +185,7 @@ func (f *Font) Advance(g uint16) int {
 	return int(f.advances[g])
 }
 
-// Width — ширина строки в пунктах при данном кегле (без кернинга: PDF его тоже не применяет).
+// Width is the string width in points at the given size (no kerning; the PDF does not apply it either).
 func (f *Font) Width(s string, size float64) float64 {
 	w := 0
 	for _, r := range s {
@@ -214,7 +214,7 @@ func (f *Font) glyphData(g int) []byte {
 	return glyf[a:b]
 }
 
-// components — глифы, на которые ссылается составной глиф.
+// components returns the glyphs referenced by a composite glyph.
 func components(d []byte) []int {
 	if len(d) < 10 || int16(be.Uint16(d)) >= 0 {
 		return nil
@@ -245,9 +245,9 @@ func components(d []byte) []int {
 	return out
 }
 
-// Subset — копия шрифта, где контуры есть только у нужных глифов (и их компонентов).
-// Номера глифов не меняются, поэтому в PDF можно использовать CIDToGIDMap /Identity.
-// Таблицы раскладки (GSUB/GPOS/kern/MATH) и имена отбрасываются.
+// Subset is a copy of the font where only the needed glyphs (and their components) keep outlines.
+// Glyph indices are unchanged, so the PDF can use CIDToGIDMap /Identity.
+// Layout tables (GSUB/GPOS/kern/MATH) and names are dropped.
 func (f *Font) Subset(used map[uint16]bool) []byte {
 	keep := map[int]bool{0: true}
 	var stack []int
@@ -284,8 +284,8 @@ func (f *Font) Subset(used map[uint16]bool) []byte {
 	be.PutUint32(loca[4*f.NumGlyphs:], uint32(len(glyf)))
 
 	head := append([]byte(nil), f.tables["head"]...)
-	be.PutUint32(head[8:], 0)  // checkSumAdjustment — пересчитаем
-	be.PutUint16(head[50:], 1) // длинная loca
+	be.PutUint32(head[8:], 0)  // checkSumAdjustment, recomputed below
+	be.PutUint16(head[50:], 1) // long loca
 
 	out := map[string][]byte{"head": head, "loca": loca, "glyf": glyf}
 	for _, t := range []string{"hhea", "maxp", "hmtx", "cvt ", "fpgm", "prep", "OS/2", "post", "cmap"} {
@@ -294,7 +294,7 @@ func (f *Font) Subset(used map[uint16]bool) []byte {
 		}
 	}
 	if p := out["post"]; len(p) >= 32 {
-		// post формата 3 — без имён глифов: меньше и достаточно для PDF.
+		// post format 3 has no glyph names: smaller and sufficient for PDF.
 		np := append([]byte(nil), p[:32]...)
 		be.PutUint32(np, 0x00030000)
 		out["post"] = np

@@ -10,7 +10,7 @@ import (
 	"familyplanner/internal/sheet"
 )
 
-// FP_PDF_OUT=папка — сохранить образцы для проверки сторонними программами.
+// FP_PDF_OUT=dir saves samples for checking with third-party viewers.
 func TestWrite(t *testing.T) {
 	out := os.Getenv("FP_PDF_OUT")
 	for _, n := range []int{2, 4} {
@@ -24,13 +24,13 @@ func TestWrite(t *testing.T) {
 				}
 				b2, _ := Write(p, "План на день")
 				if !bytes.Equal(b, b2) {
-					t.Error("PDF не детерминирован")
+					t.Error("PDF is not deterministic")
 				}
 				if !bytes.HasPrefix(b, []byte("%PDF-1.4")) || !bytes.HasSuffix(b, []byte("%%EOF\n")) {
-					t.Error("заголовок или конец PDF")
+					t.Error("PDF header or trailer")
 				}
 				if len(b) > 200<<10 {
-					t.Errorf("PDF %d КБ — подмножество шрифта не сработало?", len(b)>>10)
+					t.Errorf("PDF is %d KB — did font subsetting fail?", len(b)>>10)
 				}
 				if out != "" {
 					kind := "day"

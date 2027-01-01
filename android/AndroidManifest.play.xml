@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Вариант для Google Play: без доступа ко всем файлам; данные во внутренней папке. -->
+<!-- Google Play flavor: no all-files access; data lives in the internal folder. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="app.familyplanner">
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 
-    <!-- Сеть — только для синхронизации в реальном времени, если её включить. -->
+    <!-- Network is used only for real-time sync, if it is enabled. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <uses-feature android:glEsVersion="0x00020000" android:required="true" />

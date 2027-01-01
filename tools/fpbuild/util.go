@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-// ---------------------------------------------------------------- вывод
+// ---------------------------------------------------------------- output
 
 var color = os.Getenv("NO_COLOR") == "" && isTerminal(os.Stderr)
 
@@ -37,7 +37,7 @@ func paint(code, s string) string {
 	return "\033[" + code + "m" + s + "\033[0m"
 }
 
-// stepOut — куда пишет текущий шаг (консоль + build/logs/<шаг>.log).
+// stepOut is where the current step writes (console + build/logs/<step>.log).
 var stepOut io.Writer = os.Stderr
 
 func logf(format string, a ...any) {
@@ -47,21 +47,21 @@ func warnf(format string, a ...any) {
 	fmt.Fprintf(stepOut, "%s %s\n", paint("33", "[!]"), fmt.Sprintf(format, a...))
 }
 
-// stepError — понятная причина неудачи шага (попадает в итоговую таблицу).
+// stepError is a clear reason for a step failure (shown in the summary table).
 type stepError struct{ msg string }
 
 func (e stepError) Error() string { return e.msg }
 
 func fail(format string, a ...any) error { return stepError{fmt.Sprintf(format, a...)} }
 
-// skipError — шаг невозможен на этой машине (в режиме --all не считается ошибкой).
+// skipError: the step is impossible on this machine (not an error in --all mode).
 type skipError struct{ msg string }
 
 func (e skipError) Error() string { return e.msg }
 
 func skip(format string, a ...any) error { return skipError{fmt.Sprintf(format, a...)} }
 
-// ---------------------------------------------------------------- команды
+// ---------------------------------------------------------------- commands
 
 type cmdOpt struct {
 	dir string
@@ -69,7 +69,7 @@ type cmdOpt struct {
 	out io.Writer // nil — stepOut
 }
 
-// run запускает программу, вывод — в лог шага. Ошибка содержит команду.
+// run starts a program with its output going to the step log. The error includes the command.
 func run(o cmdOpt, name string, args ...string) error {
 	c := exec.Command(name, args...)
 	c.Dir = o.dir
@@ -92,7 +92,7 @@ func shortArgs(a []string) []string {
 	return a
 }
 
-// output — stdout команды (stderr — в лог).
+// output returns the command's stdout (stderr goes to the log).
 func output(o cmdOpt, name string, args ...string) (string, error) {
 	c := exec.Command(name, args...)
 	c.Dir = o.dir
@@ -104,7 +104,7 @@ func output(o cmdOpt, name string, args ...string) (string, error) {
 
 func lookPath(name string) bool { _, err := exec.LookPath(name); return err == nil }
 
-// exe добавляет .exe/.bat на Windows.
+// exe appends .exe/.bat on Windows.
 func exe(p string) string {
 	if runtime.GOOS == "windows" {
 		return p + ".exe"
@@ -119,7 +119,7 @@ func bat(p string) string {
 }
 
 // ---------------------------------------------------------------- tools.lock
-// Формат строки: имя|версия|URL|sha256. Пустой sha256 — «ещё не закреплено».
+// Line format: name|version|URL|sha256. An empty sha256 means "not pinned yet".
 
 type lockEntry struct{ Name, Version, URL, SHA string }
 
@@ -152,7 +152,7 @@ func (l *lockFile) get(name string) (lockEntry, bool) {
 func (l *lockFile) must(name string) (lockEntry, error) {
 	e, ok := l.get(name)
 	if !ok {
-		return e, fail("в tools.lock нет записи «%s»", name)
+		return e, fail("tools.lock has no entry %q", name)
 	}
 	return e, nil
 }
@@ -173,10 +173,10 @@ func (l *lockFile) set(name string, field int, value string) error {
 			return os.Rename(tmp, l.path)
 		}
 	}
-	return fail("в tools.lock нет записи «%s»", name)
+	return fail("tools.lock has no entry %q", name)
 }
 
-// ---------------------------------------------------------------- загрузки
+// ---------------------------------------------------------------- downloads
 
 func sha256File(path string) (string, error) {
 	f, err := os.Open(path)
@@ -226,9 +226,9 @@ func (p *progress) Write(b []byte) (int, error) {
 	if time.Since(p.last) > time.Second && isTerminal(os.Stderr) {
 		p.last = time.Now()
 		if p.total > 0 {
-			fmt.Fprintf(os.Stderr, "\r    %s: %d%% (%d МБ)", p.name, p.n*100/p.total, p.n>>20)
+			fmt.Fprintf(os.Stderr, "\r    %s: %d%% (%d MB)", p.name, p.n*100/p.total, p.n>>20)
 		} else {
-			fmt.Fprintf(os.Stderr, "\r    %s: %d МБ", p.name, p.n>>20)
+			fmt.Fprintf(os.Stderr, "\r    %s: %d MB", p.name, p.n>>20)
 		}
 	}
 	return len(b), nil
@@ -252,7 +252,7 @@ func httpText(url string) (string, error) {
 	return string(b), err
 }
 
-// officialSHA — sha256 из машиночитаемого списка поставщика (без скачивания файла).
+// officialSHA returns the sha256 from the vendor's machine-readable list (without downloading the file).
 func officialSHA(name, url string) (string, error) {
 	file := url[strings.LastIndexByte(url, '/')+1:]
 	switch {
@@ -274,7 +274,7 @@ func officialSHA(name, url string) (string, error) {
 				}
 			}
 		}
-		return "", errors.New(file + " нет в списке go.dev")
+		return "", errors.New(file + " is not in the go.dev list")
 	case strings.HasPrefix(name, "jdk-"):
 		txt, err := httpText(url + ".sha256.txt")
 		if err != nil {
@@ -284,12 +284,12 @@ func officialSHA(name, url string) (string, error) {
 			return f[0], nil
 		}
 	}
-	return "", errors.New("нет официального списка")
+	return "", errors.New("no official list")
 }
 
-// fetch скачивает файл из tools.lock и проверяет sha256. Незакреплённый файл
-// качается только с --pin: sha256 сверяется с официальным списком, если он есть,
-// и записывается в tools.lock.
+// fetch downloads a file from tools.lock and verifies its sha256. An unpinned file
+// is downloaded only with --pin: the sha256 is checked against the official list if there
+// is one, and written to tools.lock.
 func (b *Build) fetch(name string) (string, error) {
 	e, err := b.lock.must(name)
 	if err != nil {
@@ -303,14 +303,14 @@ func (b *Build) fetch(name string) (string, error) {
 			return file, nil
 		}
 	} else if !b.O.Pin {
-		return "", fail("для «%s» не закреплён sha256 в tools.lock. Выполните один раз: ./build.sh --pin (на Windows: build.cmd --pin)", name)
+		return "", fail("no sha256 pinned in tools.lock for %q. Run once: ./build.sh --pin (on Windows: build.cmd --pin)", name)
 	}
-	logf("Скачиваю %s: %s", name, e.URL)
+	logf("Downloading %s: %s", name, e.URL)
 	part := file + ".part"
 	os.Remove(part)
 	if err := download(e.URL, part); err != nil {
 		os.Remove(part)
-		return "", fail("не удалось скачать %s: %v", e.URL, err)
+		return "", fail("could not download %s: %v", e.URL, err)
 	}
 	got, err := sha256File(part)
 	if err != nil {
@@ -319,22 +319,22 @@ func (b *Build) fetch(name string) (string, error) {
 	if e.SHA != "" {
 		if got != e.SHA {
 			os.Remove(part)
-			return "", fail("sha256 %s не совпал: ожидалось %s, получено %s. Файл удалён.", name, e.SHA, got)
+			return "", fail("sha256 of %s does not match: expected %s, got %s. The file was deleted.", name, e.SHA, got)
 		}
 	} else {
 		if off, err := officialSHA(name, e.URL); err == nil {
 			if off != got {
 				os.Remove(part)
-				return "", fail("sha256 %s не совпадает с официальным (%s ≠ %s)", name, off, got)
+				return "", fail("sha256 of %s does not match the official one (%s ≠ %s)", name, off, got)
 			}
-			logf("sha256 %s совпал с официальным списком поставщика", name)
+			logf("sha256 of %s matches the vendor's official list", name)
 		} else {
-			warnf("Для %s нет машиночитаемого официального sha256. Сверьте вручную со страницей загрузки: %s", name, got)
+			warnf("There is no machine-readable official sha256 for %s. Check it manually against the download page: %s", name, got)
 		}
 		if err := b.lock.set(name, 3, got); err != nil {
 			return "", err
 		}
-		logf("Закреплено в tools.lock: %s %s", name, got)
+		logf("Pinned in tools.lock: %s %s", name, got)
 	}
 	if err := os.Rename(part, file); err != nil {
 		return "", err
@@ -342,9 +342,9 @@ func (b *Build) fetch(name string) (string, error) {
 	return file, nil
 }
 
-// ---------------------------------------------------------------- архивы
+// ---------------------------------------------------------------- archives
 
-// extract распаковывает .tar.gz или .zip в dst, отбрасывая strip первых компонентов пути.
+// extract unpacks a .tar.gz or .zip into dst, dropping the first strip path components.
 func extract(archive, dst string, strip int) error {
 	os.MkdirAll(dst, 0o755)
 	target := func(name string) (string, bool) {
@@ -355,7 +355,7 @@ func extract(archive, dst string, strip int) error {
 		rel := filepath.Join(parts[strip:]...)
 		p := filepath.Join(dst, rel)
 		if !strings.HasPrefix(p, filepath.Clean(dst)+string(os.PathSeparator)) {
-			return "", false // защита от «../»
+			return "", false // protection against "../"
 		}
 		return p, true
 	}
@@ -483,7 +483,7 @@ func copyTree(src, dst string) error {
 	})
 }
 
-// sourceEpoch — время для воспроизводимых архивов (SOURCE_DATE_EPOCH или 2020-01-01).
+// sourceEpoch is the time for reproducible archives (SOURCE_DATE_EPOCH or 2020-01-01).
 func sourceEpoch() time.Time {
 	if v := os.Getenv("SOURCE_DATE_EPOCH"); v != "" {
 		var n int64

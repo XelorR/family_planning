@@ -14,10 +14,10 @@ func pickerAvailable() bool { return true }
 
 func folderHint() string { return T(`C:\Users\…\Sync\Family`) }
 
-// Стандартный диалог Windows через PowerShell: без дополнительных зависимостей.
-// Открывается около секунды, но нужен только при первой настройке.
-// Заголовок диалога передаётся через переменную окружения: кавычки и
-// кириллица в тексте не ломают команду PowerShell.
+// The standard Windows dialog via PowerShell: no extra dependencies.
+// It takes about a second to open, but is only needed during first setup.
+// The dialog title is passed through an environment variable, so quotes and
+// Cyrillic in the text do not break the PowerShell command.
 const psPick = `[Console]::OutputEncoding=[Text.Encoding]::UTF8;` +
 	`Add-Type -AssemblyName System.Windows.Forms;` +
 	`$d=New-Object System.Windows.Forms.FolderBrowserDialog;` +

@@ -21,22 +21,22 @@ import (
 	"familyplanner/internal/model"
 )
 
-// gridView — сетка дня: заголовки участников, линейка времени, события и жесты.
+// gridView is the day grid: member headers, the time ruler, events and gestures.
 type gridView struct {
 	ctl    *interact.Controller
-	scroll f32.Point // прокрутка области событий, px
+	scroll f32.Point // scroll offset of the event area, px
 	l      grid.Layout
 	parts  []grid.Part
-	vp     image.Point // размер области событий
-	origin image.Point // её левый верхний угол внутри виджета
+	vp     image.Point // size of the event area
+	origin image.Point // its top-left corner inside the widget
 
 	hover grid.Zone
 
-	// долгое нажатие: таймер выставляет флаг, кадр его обрабатывает
+	// long press: a timer sets a flag, the frame handles it
 	longGen  atomic.Int64
 	longFire atomic.Int64
 
-	// перетаскивание заголовка колонки
+	// dragging a column header
 	hdrTag      bool
 	hdrFrom     int
 	hdrTo       int
@@ -49,18 +49,18 @@ func newGridView() *gridView {
 	return g
 }
 
-// metrics — размеры в пикселях для текущей плотности экрана.
+// metrics are sizes in pixels for the current screen density.
 func (g *gridView) setupLayout(gtx layout.Context, a *appUI, size image.Point) {
 	p := a.pl
 	cols := p.Columns()
 	start, end := grid.Range(p.Settings, p.Day)
 	l := grid.Layout{Cols: cols, Start: start, End: end, Step: p.Settings.Step, Transposed: a.cfg.Transposed}
-	// Сетка занимает всё окно:
-	//  - участники всегда делят доступную ширину (высоту в повёрнутом виде) поровну, чтобы
-	//    все колонки были видны сразу, в том числе на телефоне; прокрутка по участникам
-	//    появляется, только если колонка стала бы уже minCol;
-	//  - ось времени растягивается, если день помещается целиком, и прокручивается,
-	//    если шаг сетки стал бы мельче minSlot.
+	// The grid fills the whole window:
+	//  - members always share the available width (height when rotated) equally so that
+	//    all columns are visible at once, including on a phone; scrolling across members
+	//    appears only if a column would become narrower than minCol;
+	//  - the time axis stretches if the whole day fits, and scrolls
+	//    if a grid step would become smaller than minSlot.
 	n := len(cols)
 	narrow := size.X < gtx.Dp(600)
 	minSlot := float32(gtx.Dp(18))
@@ -107,7 +107,28 @@ func (g *gridView) clampScroll() {
 	g.scroll.Y = clampf(g.scroll.Y, 0, maxf(0, maxY))
 }
 
-// ScrollToMinute прокручивает так, чтобы минута m была у начала области (при открытии дня).
+// revealRange scrolls the time axis as little as possible so that [m0, m1) is visible.
+// It runs while a new event's title is typed; any tap on the grid ends that mode, so it
+// never fights with the user's own scrolling.
+func (g *gridView) revealRange(m0, m1 int) {
+	t0, t1 := g.l.TimePx(m0), g.l.TimePx(m1)
+	s, view := &g.scroll.Y, float32(g.vp.Y)
+	if g.l.Transposed {
+		s, view = &g.scroll.X, float32(g.vp.X)
+	}
+	if view <= 0 {
+		return
+	}
+	switch {
+	case t0 < *s || t1-t0 > view:
+		*s = t0
+	case t1 > *s+view:
+		*s = t1 - view
+	}
+	g.clampScroll()
+}
+
+// ScrollToMinute scrolls so that minute m is at the start of the area (when a day is opened).
 func (g *gridView) ScrollToMinute(m int) {
 	t := g.l.TimePx(m)
 	if g.l.Transposed {
@@ -118,14 +139,14 @@ func (g *gridView) ScrollToMinute(m int) {
 	g.clampScroll()
 }
 
-// Layout рисует сетку на всю доступную область и обрабатывает её ввод.
+// Layout draws the grid over the whole available area and handles its input.
 func (g *gridView) Layout(gtx layout.Context, a *appUI) layout.Dimensions {
 	size := gtx.Constraints.Max
 	g.setupLayout(gtx, a, size)
 	if a.dayOpened {
-		// При открытии дня — к началу рабочего диапазона, даже если сетка расширена раньше.
-		// Сегодня — к текущему часу (за час до «сейчас»), чтобы с первого взгляда было
-		// видно, что происходит и что дальше.
+		// When a day is opened: scroll to the start of the working range, even if the grid extends earlier.
+		// Today: scroll to the current hour (an hour before "now"), so it is obvious at a glance
+		// what is happening and what comes next.
 		a.dayOpened = false
 		m := a.pl.Settings.DayStart
 		if a.pl.Day.Date == today() {
@@ -134,6 +155,10 @@ func (g *gridView) Layout(gtx layout.Context, a *appUI) layout.Dimensions {
 			}
 		}
 		g.ScrollToMinute(m)
+	}
+	if n := a.naming; n != nil && n.create {
+		// The keyboard shrinks the grid on a phone: keep the new event's frame in view.
+		g.revealRange(n.start, n.end)
 	}
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 
@@ -150,12 +175,12 @@ func (g *gridView) Layout(gtx layout.Context, a *appUI) layout.Dimensions {
 	g.drawRuler(gtx, a)
 	g.drawHeader(gtx, a)
 
-	// угол над линейкой
+	// corner above the ruler
 	fillRect(gtx.Ops, image.Rectangle{Max: g.origin}, colWhite)
 	return layout.Dimensions{Size: size}
 }
 
-// ---------------------------------------------------------------- ввод
+// ---------------------------------------------------------------- input
 
 func (g *gridView) handleInput(gtx layout.Context, a *appUI) {
 	if gen := g.longFire.Swap(0); gen != 0 && gen == g.longGen.Load() {
@@ -185,7 +210,7 @@ func (g *gridView) handleInput(gtx layout.Context, a *appUI) {
 		case pointer.Scroll:
 			d := e.Scroll
 			if g.l.Transposed && d.X == 0 {
-				d.X, d.Y = d.Y, 0 // колесо листает время и в транспонированном виде
+				d.X, d.Y = d.Y, 0 // the wheel scrolls time in the transposed view too
 			}
 			g.scroll = g.scroll.Add(d)
 			g.clampScroll()
@@ -198,7 +223,7 @@ func (g *gridView) handleInput(gtx layout.Context, a *appUI) {
 				continue
 			}
 			if a.naming != nil {
-				a.cancelNaming() // щелчок мимо поля названия — отмена
+				a.cancelNaming() // a click outside the title field cancels
 			}
 			in.Kind = interact.Press
 			gtx.Execute(pointer.GrabCmd{Tag: g, ID: e.PointerID})
@@ -244,13 +269,13 @@ func (g *gridView) apply(gtx layout.Context, a *appUI, acts []interact.Action) {
 	}
 	g.ctl.Selected = a.selected
 	if len(acts) > 0 {
-		// Нижняя панель (Rigid) в этом кадре уже разложена, до сетки. Без нового
-		// кадра она не появится: на телефоне после отпускания пальца событий нет.
+		// The bottom bar (Rigid) has already been laid out in this frame, before the grid.
+		// Without a new frame it would not appear: on a phone there are no events after the finger is lifted.
 		gtx.Execute(op.InvalidateCmd{})
 	}
 }
 
-// handleHeader — перетаскивание колонки за заголовок меняет порядок (сохраняется для дня).
+// handleHeader: dragging a column by its header reorders it (saved per day).
 func (g *gridView) handleHeader(gtx layout.Context, a *appUI) {
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: &g.hdrTag, Kinds: pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel})
@@ -290,7 +315,7 @@ func (g *gridView) handleHeader(gtx layout.Context, a *appUI) {
 	}
 }
 
-// ---------------------------------------------------------------- отрисовка
+// ---------------------------------------------------------------- drawing
 
 func (g *gridView) drawBody(gtx layout.Context, a *appUI) {
 	ops := gtx.Ops
@@ -302,7 +327,7 @@ func (g *gridView) drawBody(gtx layout.Context, a *appUI) {
 	day := a.pl.Day
 	tl, pl := l.TimeLen(), l.PeopleLen()
 
-	// чередование колонок и линии сетки
+	// alternating columns and grid lines
 	for c := range l.Cols {
 		if c%2 == 1 {
 			fillRect(ops, irect(l.RectTP(0, tl, float32(c)*l.ColPx, float32(c+1)*l.ColPx)), colBrand10)
@@ -325,7 +350,7 @@ func (g *gridView) drawBody(gtx layout.Context, a *appUI) {
 	conflicts := model.Conflicts(day)
 	preview := g.ctl.Preview()
 
-	// связки между частями одного события на несоседних участников
+	// links between parts of one event for non-adjacent members
 	idx := grid.ColIndex(l.Cols)
 	for _, e := range day.Events {
 		if preview != nil && preview.ID == e.ID {
@@ -352,7 +377,7 @@ func (g *gridView) drawBody(gtx layout.Context, a *appUI) {
 		}
 	}
 
-	// линия «сейчас» — только в сегодняшнем дне; кадр обновится в начале следующей минуты
+	// the "now" line, only on today; the frame refreshes at the start of the next minute
 	if a.pl.Day.Date == today() {
 		now := time.Now()
 		if m := now.Hour()*60 + now.Minute(); m >= l.Start && m <= l.End {
@@ -366,7 +391,7 @@ func (g *gridView) drawBody(gtx layout.Context, a *appUI) {
 		gtx.Execute(op.InvalidateCmd{At: next})
 	}
 
-	// рамка (в процессе) и новое событие, ожидающее названия
+	// the frame (in progress) and a new event waiting for a title
 	if s, e, c0, c1, ok := g.ctl.Frame(l.Step); ok {
 		g.drawFrame(gtx, a, s, e, c0, c1)
 	} else if n := a.naming; n != nil && n.create {
@@ -376,7 +401,7 @@ func (g *gridView) drawBody(gtx layout.Context, a *appUI) {
 	}
 
 	off.Pop()
-	// курсор мыши по зоне под указателем
+	// mouse cursor by the zone under the pointer
 	var cur pointer.Cursor
 	switch {
 	case g.ctl.Active():
@@ -397,7 +422,7 @@ func (g *gridView) drawBody(gtx layout.Context, a *appUI) {
 		cur = pointer.CursorCrosshair
 	}
 	cur.Add(ops)
-	// область ввода в координатах окна просмотра
+	// input area in viewport coordinates
 	inOff := op.Offset(g.origin).Push(ops)
 	inArea := clip.Rect{Max: g.vp}.Push(ops)
 	event.Op(ops, g)
@@ -423,7 +448,7 @@ func (g *gridView) drawFrame(gtx layout.Context, a *appUI, s, e, c0, c1 int) {
 	textIn(gtx, a.th, r, gtx.Dp(4), 12, model.FormatRange(s, e, a.pl.Settings.Clock24), colBrand80, 1, true, text.Start)
 }
 
-// drawLinks соединяет соседние части события тонкой линией на уровне его начала.
+// drawLinks connects adjacent parts of an event with a thin line at the level of its start.
 func (g *gridView) drawLinks(gtx layout.Context, e model.Event, idx map[model.PersonID]int, c colorT) {
 	runs := grid.Runs(e, idx)
 	if len(runs) < 2 {
@@ -444,7 +469,7 @@ func (g *gridView) drawPart(gtx layout.Context, a *appUI, e model.Event, p grid.
 	ops := gtx.Ops
 	r := irect(l.PartRect(e, p, g.ctl.Gap, g.ctl.LaneShift))
 
-	// дорога до и после — светлые полосы
+	// travel before and after: light stripes
 	p0, p1 := float32(p.C0)*l.ColPx+g.ctl.Gap, float32(p.C1+1)*l.ColPx-g.ctl.Gap
 	if e.TravelBefore > 0 {
 		fillRect(ops, irect(l.RectTP(l.TimePx(e.Start-e.TravelBefore), l.TimePx(e.Start), p0, p1)), alpha(colBrand40, 0x50))
@@ -473,7 +498,7 @@ func (g *gridView) drawPart(gtx layout.Context, a *appUI, e model.Event, p grid.
 			drawIcon(ops, ic, image.Pt(r.Min.X+gtx.Dp(4), r.Min.Y+gtx.Dp(4)), sz, txt, float32(gtx.Dp(1))*1.2)
 			titleRect.Min.X += sz + gtx.Dp(3)
 		}
-	} else if e.Icon != "" { // неизвестный ключ (например, от более новой версии) — показываем как текст
+	} else if e.Icon != "" { // unknown key (e.g. from a newer version): show it as text
 		title = e.Icon + " " + title
 	}
 	lines := []string{title}
@@ -491,7 +516,7 @@ func (g *gridView) drawPart(gtx layout.Context, a *appUI, e model.Event, p grid.
 		sub := r
 		sub.Min.Y += lineH + pad/2
 		if r.Dy() > gtx.Dp(52) {
-			sub.Min.Y += lineH // название может занять две строки
+			sub.Min.Y += lineH // the title may take two lines
 		}
 		textIn(gtx, a.th, sub, pad, 11, lines[1], alpha(txt, 0xb0), 2, false, text.Start)
 	}
@@ -558,7 +583,7 @@ func (g *gridView) drawHeader(gtx layout.Context, a *appUI) {
 		}
 		textIn(gtx, a.th, r, gtx.Dp(6), 14, a.pl.Family.Name(id), col, 1, true, align)
 	}
-	// куда встанет колонка
+	// where the column will land
 	if g.hdrDragging && g.hdrTo != g.hdrFrom {
 		to := g.hdrTo
 		if to > g.hdrFrom {
@@ -576,13 +601,13 @@ func (g *gridView) drawHeader(gtx layout.Context, a *appUI) {
 		}
 		fillRect(ops, r, colBrand80)
 	}
-	// линия под заголовками
+	// line under the headers
 	if l.Transposed {
 		fillRect(ops, image.Rect(g.origin.X-gtx.Dp(1), band.Min.Y, g.origin.X, band.Max.Y), colLine)
 	} else {
 		fillRect(ops, image.Rect(band.Min.X, g.origin.Y-gtx.Dp(1), band.Max.X, g.origin.Y), colLine)
 	}
-	// ввод заголовков: координаты относительно начала полосы с учётом прокрутки
+	// header input: coordinates relative to the strip start, scroll included
 	inOff := op.Offset(g.origin).Push(ops)
 	var hr image.Rectangle
 	if l.Transposed {
@@ -598,7 +623,7 @@ func (g *gridView) drawHeader(gtx layout.Context, a *appUI) {
 	area.Pop()
 }
 
-// ---------------------------------------------------------------- мелочи
+// ---------------------------------------------------------------- helpers
 
 func clampf(v, lo, hi float32) float32 {
 	if v < lo {

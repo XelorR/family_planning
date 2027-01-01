@@ -15,16 +15,16 @@ import (
 type flavor int
 
 const (
-	flavorFull   flavor = iota // APK для установки вручную: доступ к общей папке Syncthing, подпись локальным ключом
-	flavorFDroid               // то же, без подписи: F-Droid подписывает сам
-	flavorPlay                 // AAB для Google Play: без «доступа ко всем файлам», подпись ключом загрузки
+	flavorFull   flavor = iota // APK for manual install: access to the shared Syncthing folder, signed with a local key
+	flavorFDroid               // the same, unsigned: F-Droid signs it itself
+	flavorPlay                 // AAB for Google Play: no "All files access", signed with the upload key
 )
 
 const androidMinSDK = 26
 
 func (f flavor) name() string { return [...]string{"full", "fdroid", "play"}[f] }
 
-// versionCode: 0.2.0 → 200, 1.4.12 → 10412. Растёт с каждой версией — это требует и Play, и F-Droid.
+// versionCode: 0.2.0 → 200, 1.4.12 → 10412. It grows with every version, as both Play and F-Droid require.
 func versionCode(v string) int {
 	p := strings.SplitN(v, ".", 3)
 	n := 0
@@ -69,31 +69,31 @@ func (b *Build) buildAndroid(fl flavor) (string, error) {
 		manifest = filepath.Join(b.Root, "android", "AndroidManifest.play.xml")
 	}
 
-	logf("gogio: Go-код и Java-часть Gio → .aar (%s, вариант %s)", abis, fl.name())
-	// max-page-size=16384: страницы 16 КБ (требование Google Play для новых устройств)
+	logf("gogio: Go code and the Gio Java part → .aar (%s, flavor %s)", abis, fl.name())
+	// max-page-size=16384: 16 KB pages (a Google Play requirement for new devices)
 	args := []string{"-target", "android", "-buildmode", "archive", "-arch", abis, "-minsdk", strconv.Itoa(androidMinSDK),
 		"-appid", appID, "-ldflags", b.ldflags() + " -extldflags=-Wl,-z,max-page-size=16384", "-o", filepath.Join(out, "gio.aar")}
 	if tags != "" {
 		args = append(args, "-tags", tags)
 	}
 	if err := run(cmdOpt{dir: b.Root, env: env}, b.gogio, append(args, "./cmd/familyplanner")...); err != nil {
-		return "", fail("gogio для Android не удался")
+		return "", fail("gogio for Android failed")
 	}
 	aar := filepath.Join(out, "aar")
 	if err := extract(filepath.Join(out, "gio.aar"), aar, 0); err != nil {
 		return "", err
 	}
 	if !exists(filepath.Join(aar, "classes.jar")) {
-		return "", fail("в gio.aar нет classes.jar")
+		return "", fail("gio.aar has no classes.jar")
 	}
 	libs, _ := filepath.Glob(filepath.Join(aar, "jni", "*", "*.so"))
 	sort.Strings(libs)
 	if len(libs) == 0 {
-		return "", fail("в gio.aar нет нативных библиотек jni/*/*.so")
+		return "", fail("gio.aar has no native libraries jni/*/*.so")
 	}
 	vcode := strconv.Itoa(versionCode(b.Version))
 
-	logf("aapt2: манифест и ресурсы (targetSdk %d, versionCode %s)", target, vcode)
+	logf("aapt2: manifest and resources (targetSdk %d, versionCode %s)", target, vcode)
 	if err := run(cmdOpt{env: env}, bt(exe("aapt2")), "compile", "--dir", filepath.Join(b.Root, "android", "res"), "-o", filepath.Join(out, "res.zip")); err != nil {
 		return "", err
 	}
@@ -109,7 +109,7 @@ func (b *Build) buildAndroid(fl flavor) (string, error) {
 		"--min-sdk-version", strconv.Itoa(androidMinSDK), "--target-sdk-version", strconv.Itoa(target),
 		"--version-code", vcode, "--version-name", b.Version}
 	if fl == flavorPlay {
-		link = append(link, "--proto-format") // для .aab ресурсы нужны в формате protobuf
+		link = append(link, "--proto-format") // an .aab needs resources in protobuf format
 	}
 	link = append(append(link, extra...), filepath.Join(out, "res.zip"))
 	if err := run(cmdOpt{env: env}, bt(exe("aapt2")), link...); err != nil {
@@ -139,8 +139,8 @@ func (b *Build) buildAndroid(fl flavor) (string, error) {
 		}
 		return nil
 	})
-	// d8 не понимает кавычки в @-файле, поэтому пути относительные от out
-	// (в них нет пробелов даже если путь к проекту с пробелами).
+	// d8 does not understand quotes in an @-file, so paths are relative to out
+	// (they contain no spaces even if the project path does).
 	os.WriteFile(filepath.Join(out, "classes.txt"), []byte(argFileRel(classes, out)), 0o644)
 	if err := run(cmdOpt{dir: out, env: env}, bt(bat("d8")), "--release", "--min-api", strconv.Itoa(androidMinSDK), "--lib", ajar,
 		"--output", "dex", "@classes.txt", filepath.Join("aar", "classes.jar")); err != nil {
@@ -158,7 +158,7 @@ func (b *Build) buildAndroid(fl flavor) (string, error) {
 		return b.finishAAB(out, base, add, env)
 	}
 
-	logf("Упаковка и выравнивание (страницы 16 КБ)")
+	logf("Packaging and alignment (16 KB pages)")
 	unsigned := filepath.Join(out, "unsigned.apk")
 	if err := apkAdd(base, unsigned, add); err != nil {
 		return "", err
@@ -200,7 +200,7 @@ func emptyDir(d string) bool {
 	return empty
 }
 
-// argFile — файл параметров javac: пути в кавычках (пробелы в пути проекта).
+// argFile is a javac parameter file: paths are quoted (spaces in the project path).
 func argFile(paths []string) string {
 	var sb strings.Builder
 	for _, p := range paths {
@@ -209,7 +209,7 @@ func argFile(paths []string) string {
 	return sb.String()
 }
 
-// argFileRel — файл параметров d8: без кавычек, пути относительно base.
+// argFileRel is a d8 parameter file: no quotes, paths relative to base.
 func argFileRel(paths []string, base string) string {
 	var sb strings.Builder
 	for _, p := range paths {
@@ -221,8 +221,8 @@ func argFileRel(paths []string, base string) string {
 	return sb.String()
 }
 
-// ensureKey — ключ подписи вне проекта (переживает удаление репозитория):
-// release — для APK, upload — ключ загрузки в Google Play.
+// ensureKey returns a signing key kept outside the project (it survives deleting the repository):
+// release is for the APK, upload is the Google Play upload key.
 func (b *Build) ensureKey(kind, cn string) (string, string, error) {
 	dir := os.Getenv("FP_SIGNING_DIR")
 	if dir == "" {
@@ -233,9 +233,9 @@ func (b *Build) ensureKey(kind, cn string) (string, string, error) {
 		return ks, pass, nil
 	}
 	if exists(ks) || exists(pass) {
-		return "", "", fail("в %s есть только один из файлов %s.p12 / %s.pass. Ничего не перезаписываю — восстановите пару из резервной копии.", dir, kind, kind)
+		return "", "", fail("%s contains only one of %s.p12 / %s.pass. Nothing is overwritten; restore the pair from your backup.", dir, kind, kind)
 	}
-	logf("Создаю ключ подписи (один раз): %s", ks)
+	logf("Creating a signing key (once): %s", ks)
 	os.MkdirAll(dir, 0o700)
 	secret := make([]byte, 24)
 	if _, err := randRead(secret); err != nil {
@@ -247,20 +247,20 @@ func (b *Build) ensureKey(kind, cn string) (string, string, error) {
 	if err := run(cmdOpt{}, b.java("keytool"), "-genkeypair", "-keystore", ks, "-storetype", "PKCS12", "-storepass:file", pass,
 		"-alias", "familyplanner", "-keyalg", "RSA", "-keysize", "4096", "-validity", "10950", "-dname", "CN="+cn+", O=Local build"); err != nil {
 		os.Remove(pass)
-		return "", "", fail("keytool не смог создать ключ")
+		return "", "", fail("keytool could not create the key")
 	}
 	os.Chmod(ks, 0o600)
-	warnf("Сделайте резервную копию папки %s. Без этого ключа новая версия не встанет поверх установленной (для Play — не загрузится).", dir)
+	warnf("Back up the folder %s. Without this key a new version will not install over the existing one (and will not upload to Play).", dir)
 	return ks, pass, nil
 }
 
-// ---------------------------------------------------------------- APK как zip
+// ---------------------------------------------------------------- APK as zip
 
 type zipAdd struct{ src, name string }
 
-// apkAdd копирует записи base.apk с прежним методом сжатия (resources.arsc должен
-// остаться STORED) и добавляет файлы; .so — без сжатия, чтобы Android грузил их прямо
-// из APK. Время записей фиксировано (1980-01-01) — для воспроизводимости.
+// apkAdd copies the base.apk entries with their original compression method (resources.arsc
+// must stay STORED) and adds files; .so files are stored uncompressed so Android can load them
+// directly from the APK. Entry times are fixed (1980-01-01) for reproducibility.
 func apkAdd(in, out string, add []zipAdd) error {
 	zr, err := zip.OpenReader(in)
 	if err != nil {
@@ -328,13 +328,13 @@ func zipPut(zw *zip.Writer, name string, data []byte, stored bool) error {
 
 // ---------------------------------------------------------------- AAB (Google Play)
 
-// finishAAB: модуль base из ресурсов в protobuf, dex и .so → bundletool → подпись ключом загрузки.
+// finishAAB: base module from protobuf resources, dex and .so → bundletool → signing with the upload key.
 func (b *Build) finishAAB(out, protoAPK string, add []zipAdd, env []string) (string, error) {
 	jar, err := b.fetch("bundletool")
 	if err != nil {
 		return "", err
 	}
-	logf("Модуль base для bundletool")
+	logf("Base module for bundletool")
 	zr, err := zip.OpenReader(protoAPK)
 	if err != nil {
 		return "", err
@@ -385,13 +385,13 @@ func (b *Build) finishAAB(out, protoAPK string, add []zipAdd, env []string) (str
 		return "", err
 	}
 	f.Close()
-	// Библиотеки сжаты и распаковываются при установке (extractNativeLibs=true):
-	// тогда выравнивание .so внутри APK не требуется ни на каких устройствах.
+	// Libraries are compressed and extracted at install time (extractNativeLibs=true):
+	// then .so alignment inside the APK is not required on any device.
 	cfg := filepath.Join(out, "BundleConfig.json")
 	os.WriteFile(cfg, []byte(`{"compression":{"uncompressNativeLibraries":{"enabled":false}}}`), 0o644)
 	unsigned := filepath.Join(out, "unsigned.aab")
 	if err := run(cmdOpt{env: env}, b.java("java"), "-jar", jar, "build-bundle", "--modules="+mod, "--output="+unsigned, "--config="+cfg, "--overwrite"); err != nil {
-		return "", fail("bundletool build-bundle не удался")
+		return "", fail("bundletool build-bundle failed")
 	}
 	ks, pass, err := b.ensureKey("upload", "Family Planner upload")
 	if err != nil {
@@ -400,10 +400,10 @@ func (b *Build) finishAAB(out, protoAPK string, add []zipAdd, env []string) (str
 	aab := filepath.Join(b.Dist, "FamilyPlanner-"+b.Version+".aab")
 	if err := run(cmdOpt{env: env}, b.java("jarsigner"), "-keystore", ks, "-storetype", "PKCS12", "-storepass:file", pass,
 		"-sigalg", "SHA256withRSA", "-digestalg", "SHA-256", "-signedjar", aab, unsigned, "familyplanner"); err != nil {
-		return "", fail("jarsigner не подписал .aab")
+		return "", fail("jarsigner did not sign the .aab")
 	}
 	if err := run(cmdOpt{env: env}, b.java("java"), "-jar", jar, "validate", "--bundle="+aab); err != nil {
-		return "", fail("bundletool validate: .aab не прошёл проверку")
+		return "", fail("bundletool validate: the .aab did not pass validation")
 	}
 	return aab, nil
 }

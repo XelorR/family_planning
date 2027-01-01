@@ -29,7 +29,7 @@ func regsOf(t *testing.T, content []byte) map[string]Reg {
 	}
 	regs := map[string]Reg{}
 	i := uint64(1)
-	// метки маркеров — в порядке документа, как при настоящей загрузке
+	// marker timestamps follow document order, as in a real load
 	_, order, _ := flatten(content, func(string) bool { return false })
 	for _, k := range order {
 		regs[k] = Reg{V: f[k], T: i, N: "a"}
@@ -44,8 +44,8 @@ func regsOf(t *testing.T, content []byte) map[string]Reg {
 	return regs
 }
 
-// Слитый файл совпадает байт в байт с тем, что пишет сама программа:
-// иначе каждая синхронизация выглядела бы для Syncthing как правка.
+// A merged file is byte-for-byte identical to what the program writes itself;
+// otherwise every sync would look like an edit to Syncthing.
 func TestMaterializeMatchesProgramOutput(t *testing.T) {
 	d, fam := sheet.Sample("2026-12-31", 4)
 	d.Events[1].Help = &model.Help{From: "papa", To: "son"}
@@ -64,7 +64,7 @@ func TestEmptyCollectionStaysArray(t *testing.T) {
 	d := model.NewDay("2027-01-01", model.DefaultFamily())
 	d.Events = []model.Event{{ID: "e1", Title: "X", Start: 60, End: 120, People: []model.PersonID{"papa"}}}
 	regs := regsOf(t, indent(t, d))
-	// удалили единственное событие
+	// the only event was deleted
 	for k, r := range regs {
 		if k == "events/e1" {
 			r.V, r.T = nil, 100
@@ -75,10 +75,10 @@ func TestEmptyCollectionStaysArray(t *testing.T) {
 	if err := json.Unmarshal(materialize(regs), &back); err != nil || back.Events == nil || len(back.Events) != 0 {
 		t.Fatalf("%v %+v", err, back)
 	}
-	// а сам пустой массив при известной коллекции — не поле
+	// and the empty array itself, for a known collection, is not a field
 	f, _, _ := flatten(materialize(regs), func(k string) bool { return k == "events" })
 	if _, ok := f["events"]; ok {
-		t.Fatal("пустая коллекция стала полем")
+		t.Fatal("an empty collection became a field")
 	}
 }
 
@@ -93,13 +93,13 @@ func TestEscapedKeys(t *testing.T) {
 	}
 }
 
-// Любой порядок доставки правок даёт одно и то же состояние (сходимость CRDT).
+// Any delivery order of edits gives the same state (CRDT convergence).
 func TestConvergence(t *testing.T) {
 	keys := []string{"title", "start", "events/e1", "events/e1/title", "events/e1/start", "events/e2", "events/e2/end"}
 	for seed := uint64(0); seed < 200; seed++ {
 		r := rand.New(rand.NewPCG(seed, 1))
 		var ops []Op
-		used := map[TS]bool{} // метка (время, устройство) уникальна, как у настоящих часов
+		used := map[TS]bool{} // the (time, device) stamp is unique, as with real clocks
 		for len(ops) < 30 {
 			ts := TS{uint64(r.IntN(20)), fmt.Sprint(r.IntN(3))}
 			if used[ts] {
@@ -120,7 +120,7 @@ func TestConvergence(t *testing.T) {
 			perm := r.Perm(len(ops))
 			for _, i := range perm {
 				apply(regs, ops[i])
-				if r.IntN(3) == 0 { // повторная доставка безвредна
+				if r.IntN(3) == 0 { // redelivery is harmless
 					apply(regs, ops[i])
 				}
 			}
@@ -128,7 +128,7 @@ func TestConvergence(t *testing.T) {
 			if ref == nil {
 				ref = b
 			} else if !bytes.Equal(ref, b) {
-				t.Fatalf("seed %d: разошлось\n%s\n%s", seed, ref, b)
+				t.Fatalf("seed %d: diverged\n%s\n%s", seed, ref, b)
 			}
 		}
 	}
@@ -139,7 +139,7 @@ func TestDiffOrder(t *testing.T) {
 	next, order, _ := flatten([]byte(`{"people":[{"id":"papa","name":"A"},{"id":"mama","name":"B"},{"id":"son","name":"C"}]}`), func(string) bool { return false })
 	ch := diff(base, next, order)
 	if ch[0].K != "people/papa" || ch[1].K != "people/mama" || ch[2].K != "people/son" {
-		t.Fatalf("маркеры не в порядке документа: %+v", ch[:3])
+		t.Fatalf("markers are not in document order: %+v", ch[:3])
 	}
 }
 
@@ -152,7 +152,7 @@ func TestCode(t *testing.T) {
 	}
 	for _, bad := range []string{"", "http://x/#v=1", "https://x/#v=2", "https://x/#v=1&key=abc", "https://x/#v=1&pin=zz"} {
 		if _, err := ParseCode(bad); err == nil {
-			t.Errorf("%q: ожидалась ошибка", bad)
+			t.Errorf("%q: error expected", bad)
 		}
 	}
 	k1, _ := derive(c.Key)
@@ -163,10 +163,10 @@ func TestCode(t *testing.T) {
 	}
 	blob[len(blob)-1] ^= 1
 	if _, err := k2.open(blob); err == nil {
-		t.Fatal("подделанный пакет расшифровался")
+		t.Fatal("a forged packet was decrypted")
 	}
 	other, _ := derive(Code{}.WithNewFamily().Key)
 	if other.space == k1.space {
-		t.Fatal("одинаковые пространства у разных семей")
+		t.Fatal("different families got the same space")
 	}
 }

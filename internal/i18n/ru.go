@@ -1,5 +1,5 @@
-// Русский каталог: ключ — английский текст из T/F/N, значение — перевод.
-// TestCatalog проверяет полноту и совпадение %-подстановок.
+// Russian catalog: the key is the English text from T/F/N, the value is its translation.
+// TestCatalog checks completeness and that the %-verbs match.
 
 package i18n
 
@@ -109,6 +109,7 @@ var ru = map[string]string{
 	"Data folder:":                               "Папка данных:",
 	"unsaved changes moved: %d":                  "перенесено несохранённых дней: %d",
 	"already in the folder, not overwritten: %d": "уже были в папке, не перезаписаны: %d",
+	"The system language (%s) has no translation yet, so “As in the system” uses English.": "Для языка системы (%s) пока нет перевода, поэтому «Как в системе» — английский.",
 	"As in the system (%s)":                      "Как в системе (%s)",
 	"This is a server code: press “Create family” to make a family code": "Это код сервера: нажмите «Создать семью», чтобы получить код семьи",
 	"The connection code is not recognized":                              "Код подключения не распознан",

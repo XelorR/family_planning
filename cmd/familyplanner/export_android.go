@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 )
 
-// saveDirs — общая папка «Download» (нужен доступ к файлам, который приложение
-// получает при выборе папки данных), затем личная папка приложения — она доступна всегда.
+// saveDirs: the shared "Download" folder (requires the file access the app gets
+// when a data folder is chosen), then the app's private folder, which is always available.
 func saveDirs() []string {
 	var out []string
 	for _, m := range []string{"downloadsDir", "appFilesDir"} {
@@ -26,10 +26,10 @@ func saveDirs() []string {
 	return out
 }
 
-// afterSave сообщает медиасканеру о новом файле, чтобы он сразу появился в «Файлах».
+// afterSave tells the media scanner about the new file so it shows up in "Files" immediately.
 func afterSave(path string) { _, _ = javaCall("scan", map[string]string{"path": path}) }
 
-// printPDF открывает системный диалог печати Android (PrintManager) с готовым листом.
+// printPDF opens the Android system print dialog (PrintManager) with the finished sheet.
 func printPDF(path, name string, landscape bool) error {
 	raw, err := javaCall("print", map[string]any{"path": path, "name": name, "landscape": landscape})
 	if err != nil {
@@ -49,8 +49,8 @@ func javaErr(msg, detail string) string {
 	return T(msg)
 }
 
-// platformSave — Android 10+: PDF сразу в общую папку Download через MediaStore.
-// Разрешения на файлы для этого не нужны (важно для сборки Google Play).
+// platformSave: on Android 10+ the PDF goes straight to the shared Download folder via MediaStore.
+// No file permissions are needed for this (important for the Google Play build).
 func platformSave(name string, b []byte) (string, bool, error) {
 	dir := printCacheDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -67,7 +67,7 @@ func platformSave(name string, b []byte) (string, bool, error) {
 	}
 	var r struct{ State, Path, Message, Detail string }
 	if json.Unmarshal(raw, &r) != nil || r.State == "unsupported" {
-		return "", false, nil // Android 8–9: обычная запись в папку
+		return "", false, nil // Android 8–9: regular write to a folder
 	}
 	if r.State != "ok" {
 		return "", true, errors.New(javaErr(r.Message, r.Detail))

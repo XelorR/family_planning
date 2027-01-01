@@ -1,13 +1,13 @@
-// Package procstart сообщает момент старта процесса ОС — чтобы честно мерить
-// холодный старт «до первого кадра», включая загрузку бинарника и рантайма Go.
+// Package procstart reports when the OS started the process, to honestly measure
+// cold start "to first frame", including loading the binary and the Go runtime.
 package procstart
 
 import "time"
 
-// initTime — запасной вариант: момент инициализации пакета (чуть позже старта процесса).
+// initTime is the fallback: the package initialization time (slightly after process start).
 var initTime = time.Now()
 
-// Time возвращает время старта процесса и true, если оно взято у ОС.
+// Time returns the process start time and true if it came from the OS.
 func Time() (time.Time, bool) {
 	if t, ok := osStart(); ok {
 		return t, true

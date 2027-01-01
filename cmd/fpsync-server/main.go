@@ -1,14 +1,14 @@
-// fpsync-server — сервер синхронизации в реальном времени для «Семейного планировщика».
+// fpsync-server is the real-time sync server for Family Planner.
 //
 //	fpsync-server [-listen :8443] [-data ./fpsync-data] [-host name]... [-url https://host:8443]
-//	fpsync-server code      напечатать код подключения и выйти
+//	fpsync-server code      print the connection code and exit
 //	fpsync-server version
 //
-// Без -cert/-key сервер сам создаёт самоподписанный сертификат (ECDSA P-256) и
-// печатает его отпечаток: устройства доверяют именно этому ключу, а не центрам
-// сертификации. С -cert/-key (например, от Let's Encrypt) отпечаток тоже печатается;
-// его можно убрать из кода, тогда устройства проверяют сертификат обычным способом.
-// -plain-http — только за обратным прокси с TLS (Caddy, nginx) на этой же машине.
+// Without -cert/-key the server creates a self-signed certificate (ECDSA P-256) and
+// prints its fingerprint: devices trust exactly this key, not certificate
+// authorities. With -cert/-key (e.g. from Let's Encrypt) the fingerprint is printed too;
+// it can be removed from the code, and devices then verify the certificate the usual way.
+// -plain-http is only for use behind a TLS reverse proxy (Caddy, nginx) on the same machine.
 package main
 
 import (
@@ -149,8 +149,8 @@ func loadToken(path string) (string, error) {
 	return t, os.WriteFile(path, []byte(t+"\n"), 0o600)
 }
 
-// selfSigned загружает или создаёт сертификат в папке данных. Отпечаток ключа
-// постоянен, пока файлы не удалены: иначе коды на устройствах придётся обновить.
+// selfSigned loads or creates a certificate in the data folder. The key fingerprint
+// stays the same as long as the files are kept; otherwise the codes on devices must be updated.
 func selfSigned(dir string, names []string) (tls.Certificate, error) {
 	cp, kp := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
 	if c, err := tls.LoadX509KeyPair(cp, kp); err == nil {

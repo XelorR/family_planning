@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Запускается fpbuild внутри Debian: кросс-сборка Linux-версии под архитектуру $1.
+# Run by fpbuild inside Debian: cross-builds the Linux version for architecture $1.
 set -euo pipefail
 ARCH="$1"
 declare -A DEB=([amd64]=amd64 [arm64]=arm64 [ppc64le]=ppc64el)

@@ -41,7 +41,7 @@ func afterSave(string) {}
 
 func platformSave(string, []byte) (string, bool, error) { return "", false, nil }
 
-// printPDF открывает лист в программе просмотра PDF по умолчанию (обычно Edge).
+// printPDF opens the sheet in the default PDF viewer (usually Edge).
 func printPDF(path, _ string, _ bool) error {
 	verb, _ := syscall.UTF16PtrFromString("open")
 	file, err := syscall.UTF16PtrFromString(path)

@@ -1,5 +1,5 @@
-// Package jsonascii кодирует JSON только ASCII-символами (\uXXXX с суррогатными парами).
-// Нужен для JNI: «modified UTF-8» кодирует символы вне BMP иначе, чем обычный UTF-8.
+// Package jsonascii encodes JSON using ASCII only (\uXXXX with surrogate pairs).
+// It is needed for JNI: "modified UTF-8" encodes characters outside the BMP differently from regular UTF-8.
 package jsonascii
 
 import (

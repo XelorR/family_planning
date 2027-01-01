@@ -17,10 +17,10 @@ func TestDashes(t *testing.T) {
 	for _, d := range dashes(0, 0, 0, 7, []float64{2, 1}) {
 		total += math.Abs(d[3] - d[1])
 	}
-	if total != 5 { // 2+2+1(обрезан)
+	if total != 5 { // 2+2+1(clipped)
 		t.Fatal(total)
 	}
 	if dashes(1, 1, 1, 1, []float64{1, 1}) != nil {
-		t.Fatal("нулевая длина")
+		t.Fatal("zero length")
 	}
 }

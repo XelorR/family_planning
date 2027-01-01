@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-// Ошибки соединения — ключи перевода.
+// Connection errors are translation keys.
 var (
 	ErrPin   = errors.New(i18n.N("The server certificate does not match the fingerprint in the code"))
 	ErrToken = errors.New(i18n.N("The server rejected the access token"))
@@ -28,7 +28,7 @@ var (
 	ErrFull  = errors.New(i18n.N("The server refused to store more data"))
 )
 
-// PinOf — отпечаток для кода: base64url(SHA-256(SubjectPublicKeyInfo)).
+// PinOf is the fingerprint for a code: base64url(SHA-256(SubjectPublicKeyInfo)).
 func PinOf(cert *x509.Certificate) string {
 	sum := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
 	return b64(sum[:])
@@ -37,8 +37,8 @@ func PinOf(cert *x509.Certificate) string {
 func newHTTPClient(pin string) *http.Client {
 	tc := &tls.Config{MinVersion: tls.VersionTLS13}
 	if pin != "" {
-		// Свой сервер с самоподписанным сертификатом: доверяем ровно ключу из кода.
-		// Системные центры сертификации при этом не участвуют, имя хоста не важно.
+		// Self-hosted server with a self-signed certificate: trust exactly the key from the code.
+		// System certificate authorities are not involved, and the host name does not matter.
 		tc.InsecureSkipVerify = true
 		tc.VerifyConnection = func(cs tls.ConnectionState) error {
 			if len(cs.PeerCertificates) == 0 || PinOf(cs.PeerCertificates[0]) != pin {
@@ -85,8 +85,8 @@ func fatal(err error) bool {
 	return errors.Is(err, ErrPin) || errors.Is(err, ErrToken) || errors.Is(err, ErrSpace)
 }
 
-// netLoop держит поток правок с сервера и отправляет свои; при обрыве — повтор
-// с растущей паузой (до минуты). Ошибки доступа тоже повторяются, но реже.
+// netLoop keeps the stream of edits from the server and sends our own; on disconnect it
+// retries with a growing pause (up to a minute). Access errors are retried too, but less often.
 func (e *Engine) netLoop() {
 	defer e.wg.Done()
 	backoff := time.Second
@@ -144,7 +144,7 @@ func (e *Engine) netLoop() {
 		case <-time.After(wait):
 		}
 		select {
-		case <-ready: // соединение успело поработать — следующая попытка сразу
+		case <-ready: // the connection worked for a while, so retry immediately
 			backoff = time.Second
 		default:
 			if backoff < time.Minute {
@@ -154,7 +154,7 @@ func (e *Engine) netLoop() {
 	}
 }
 
-// stream читает SSE: «id: N / data: base64» — пакет, «event: ready» — догнали журнал.
+// stream reads SSE: "id: N / data: base64" is a batch, "event: ready" means the log has caught up.
 func (e *Engine) stream(ctx context.Context, ready chan struct{}) error {
 	e.mu.Lock()
 	after := e.m.LastSeq
@@ -181,7 +181,7 @@ func (e *Engine) stream(ctx context.Context, ready chan struct{}) error {
 	var id uint64
 	var data, event string
 	readyOnce := false
-	// Сервер шлёт комментарий раз в 20 с; тишина дольше минуты — соединение мёртвое.
+	// The server sends a comment every 20 s; silence for more than a minute means the connection is dead.
 	alive := time.AfterFunc(time.Minute, func() { resp.Body.Close() })
 	defer alive.Stop()
 	for sc.Scan() {
@@ -225,7 +225,7 @@ func (e *Engine) stream(ctx context.Context, ready chan struct{}) error {
 
 const maxBatch = 400
 
-// sendLoop отправляет очередь правок пачками; ошибка — обрыв соединения.
+// sendLoop sends the edit queue in batches; an error drops the connection.
 func (e *Engine) sendLoop(ctx context.Context) error {
 	t := time.NewTicker(10 * time.Second)
 	defer t.Stop()

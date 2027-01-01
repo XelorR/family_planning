@@ -11,13 +11,13 @@ import (
 	"familyplanner/internal/model"
 )
 
-// Тесты листа написаны на русских данных и проверяют русские надписи.
+// Sheet tests use Russian data and check Russian labels.
 func TestMain(m *testing.M) {
 	i18n.Set(i18n.RU)
 	os.Exit(m.Run())
 }
 
-// Английский лист: те же правила, английские надписи.
+// English sheet: same rules, English labels.
 func TestEnglishSheet(t *testing.T) {
 	i18n.Set(i18n.EN)
 	defer i18n.Set(i18n.RU)
@@ -27,7 +27,7 @@ func TestEnglishSheet(t *testing.T) {
 			Title: "A very long event title number " + strings.Repeat("x", i%7+1), Start: i * 20, End: i*20 + 15,
 			People: []model.PersonID{d.People[i%4]}})
 	}
-	// Слова из данных (имена, названия) — не надписи листа, их не переводят.
+	// Words from the data (names, titles) are not sheet labels and are not translated.
 	data := map[string]bool{}
 	add := func(x string) {
 		for _, w := range strings.FieldsFunc(x, func(r rune) bool { return !unicode.IsLetter(r) }) {
@@ -49,11 +49,11 @@ func TestEnglishSheet(t *testing.T) {
 		}
 		for _, w := range strings.FieldsFunc(it.Text, func(r rune) bool { return !unicode.IsLetter(r) }) {
 			if unicode.Is(unicode.Cyrillic, []rune(w)[0]) && !data[w] {
-				t.Errorf("русская надпись на английском листе: %q (%q)", w, it.Text)
+				t.Errorf("Russian label on an English sheet: %q (%q)", w, it.Text)
 			}
 		}
 	}
 	if p.Lost > 0 != found {
-		t.Errorf("Lost=%d, предупреждение=%v", p.Lost, found)
+		t.Errorf("Lost=%d, warning=%v", p.Lost, found)
 	}
 }

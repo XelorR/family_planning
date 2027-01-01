@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// Linux и Android: LANGUAGE (список через «:»), затем LC_ALL, LC_MESSAGES, LANG.
-// На Android переменных обычно нет — язык приходит из Java через SetSystemLocale.
+// Linux and Android: LANGUAGE (a ':'-separated list), then LC_ALL, LC_MESSAGES, LANG.
+// Android usually has none of these; the language comes from Java via SetSystemLocale.
 func systemLocales() []string {
 	out := []string{overrideLocale()}
 	if v := os.Getenv("LANGUAGE"); v != "" {

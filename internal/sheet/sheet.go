@@ -1,14 +1,14 @@
-// Package sheet — вёрстка печатного листа A4 для одного дня.
+// Package sheet lays out the printed A4 sheet for a single day.
 //
-// Результат — список простых примитивов в пунктах (1/72 дюйма, начало координат
-// сверху слева): линии, прямоугольники, ломаные и строки текста с уже рассчитанными
-// переносами. Из него одинаково строятся PDF (пакет pdf) и предпросмотр в окне,
-// поэтому то, что видно в предпросмотре, и есть то, что будет напечатано.
+// The result is a list of simple primitives in points (1/72 inch, origin at the
+// top left): lines, rectangles, polylines and text lines with line breaks already
+// computed. Both the PDF (package pdf) and the on-screen preview are built from it,
+// so what you see in the preview is exactly what gets printed.
 //
-// Правила листа: ровно одна страница; только чёрные линии и текст на белом;
-// крупный шрифт; клетка для галочки у каждого события; место для заметок.
-// Если подпись не помещается в блок, она не обрезается: в блоке ставится номер,
-// а полный текст уходит в сноску внизу листа.
+// Sheet rules: exactly one page; only black lines and text on white;
+// large type; a checkbox for every event; space for notes.
+// If a label does not fit in its block it is never clipped: the block gets a number
+// and the full text goes to a footnote at the bottom of the sheet.
 package sheet
 
 import (
@@ -26,7 +26,7 @@ import (
 	"familyplanner/internal/ttf"
 )
 
-// Размеры A4 в пунктах.
+// A4 size in points.
 const (
 	A4W = 595.28
 	A4H = 841.89
@@ -36,8 +36,8 @@ const (
 type Orientation uint8
 
 const (
-	Portrait  Orientation = iota // участники в колонках, время сверху вниз
-	Landscape                    // участники в строках, время слева направо
+	Portrait  Orientation = iota // members in columns, time top to bottom
+	Landscape                    // members in rows, time left to right
 )
 
 func (o Orientation) String() string {
@@ -49,7 +49,7 @@ func (o Orientation) String() string {
 
 type Options struct {
 	Orientation Orientation
-	Blank       bool // «Пустой шаблон»: сетка с участниками, без событий
+	Blank       bool // "Blank template": the grid with members, no events
 }
 
 type Kind uint8
@@ -63,13 +63,13 @@ const (
 
 type Pt struct{ X, Y float64 }
 
-// Item — один примитив. Цвет всегда чёрный; Fill у прямоугольника — белая заливка,
-// которая только закрывает линии сетки под блоком события.
+// Item is a single primitive. The color is always black; Fill on a rectangle is a white fill
+// that only hides the grid lines under an event block.
 type Item struct {
 	Kind   Kind
-	X0, Y0 float64 // линия: начало; прямоугольник: левый верх; текст: начало базовой линии
-	X1, Y1 float64 // линия: конец; прямоугольник: правый низ
-	Width  float64 // толщина линии
+	X0, Y0 float64 // line: start; rectangle: top left; text: baseline start
+	X1, Y1 float64 // line: end; rectangle: bottom right
+	Width  float64 // line width
 	Dash   []float64
 	Fill   bool
 	Pts    []Pt
@@ -77,15 +77,15 @@ type Item struct {
 	Text   string
 	Size   float64
 	Bold   bool
-	Rot    bool // текст повёрнут на 90° против часовой: строка идёт снизу вверх
+	Rot    bool // text rotated 90° counterclockwise: the line runs bottom to top
 }
 
 type Page struct {
 	W, H  float64
 	Items []Item
-	// для проверок и сообщений
-	Footnotes int // сколько событий получили номер и сноску
-	Lost      int // сколько сносок не поместилось (на листе об этом прямо написано)
+	// for checks and messages
+	Footnotes int // how many events got a number and a footnote
+	Lost      int // how many footnotes did not fit (the sheet says so explicitly)
 }
 
 var (
@@ -94,7 +94,7 @@ var (
 	fontErr       error
 )
 
-// Fonts — шрифты листа (те же объекты использует PDF).
+// Fonts returns the sheet fonts (the PDF uses the same objects).
 func Fonts() (reg, b *ttf.Font, err error) {
 	fontOnce.Do(func() {
 		if regular, fontErr = ttf.Parse(fonts.Regular); fontErr == nil {
@@ -113,13 +113,13 @@ func font(b bool) *ttf.Font {
 
 func width(s string, size float64, b bool) float64 { return font(b).Width(s, size) }
 
-// Ascent — доля кегля над базовой линией (для предпросмотра).
+// Ascent is the fraction of the font size above the baseline (for the preview).
 func Ascent(b bool) float64 {
 	f := font(b)
 	return float64(f.Ascent) / float64(f.UnitsPerEm)
 }
 
-// ---------------------------------------------------------------- построение
+// ---------------------------------------------------------------- building
 
 type builder struct {
 	page Page
@@ -140,15 +140,15 @@ func (b *builder) text(x, y float64, s string, size float64, bo bool) {
 	b.page.Items = append(b.page.Items, Item{Kind: KText, X0: x, Y0: y, Text: s, Size: size, Bold: bo})
 }
 
-// geom — сетка листа: ось времени t и ось участников p.
+// geom is the sheet grid: time axis t and people axis p.
 type geom struct {
 	land           bool
-	start, end     int     // минуты
-	x0, y0, x1, y1 float64 // область сетки
+	start, end     int     // minutes
+	x0, y0, x1, y1 float64 // grid area
 	n              int
 }
 
-func (g geom) slotLen() float64 { // пунктов на минуту
+func (g geom) slotLen() float64 { // points per minute
 	if g.land {
 		return (g.x1 - g.x0) / float64(g.end-g.start)
 	}
@@ -176,7 +176,7 @@ func (g geom) ppos(p float64) float64 {
 	return g.x0 + p*g.laneLen()
 }
 
-// rect по времени [t0,t1) и доле оси участников [p0,p1) (в колонках).
+// rect for time [t0,t1) and a fraction of the people axis [p0,p1) (in columns).
 func (g geom) rect(t0, t1 int, p0, p1 float64) (x0, y0, x1, y1 float64) {
 	a0, a1, b0, b1 := g.tpos(t0), g.tpos(t1), g.ppos(p0), g.ppos(p1)
 	if g.land {
@@ -185,15 +185,15 @@ func (g geom) rect(t0, t1 int, p0, p1 float64) (x0, y0, x1, y1 float64) {
 	return b0, a0, b1, a1
 }
 
-// Build верстает лист. cols — присутствующие участники в порядке колонок дня.
+// Build lays out the sheet. cols are the present members in the day's column order.
 func Build(d model.Day, fam model.Family, s grid.Settings, cols []model.PersonID, o Options) Page {
 	if _, _, err := Fonts(); err != nil {
-		panic("embedded font is corrupt: " + err.Error()) // это ошибка сборки, а не данных
+		panic("embedded font is corrupt: " + err.Error()) // a build error, not a data error
 	}
 	if o.Blank {
 		d.Events = nil
 	}
-	// Показываются только присутствующие участники.
+	// Only present members are shown.
 	pres := model.Day{Date: d.Date, People: cols, Events: d.Events}
 
 	b := &builder{}
@@ -204,7 +204,7 @@ func Build(d model.Day, fam model.Family, s grid.Settings, cols []model.PersonID
 	b.page.W, b.page.H = W, H
 	M := 10 * mm
 
-	// Заголовок: день недели и дата.
+	// Header: weekday and date.
 	title := model.HeaderDate(d.Date)
 	ts := fitSize(title, W-2*M, 20, 12, true)
 	b.text(M, M+ts*0.8, title, ts, true)
@@ -223,14 +223,14 @@ func Build(d model.Day, fam model.Family, s grid.Settings, cols []model.PersonID
 		notesH = 52
 	}
 
-	// Подписи участников: размер шрифта общий для всех, до двух строк.
+	// Member labels: one font size for all, up to two lines.
 	names := make([]string, len(cols))
 	for i, id := range cols {
 		names[i] = fam.Name(id)
 	}
 
-	// Сноски влияют на высоту сетки, а размер сетки — на то, что нужно в сноски.
-	// Повторяем, пока высота сносок не перестанет расти (обычно 1–2 прохода).
+	// Footnotes affect the grid height, and the grid size affects what needs footnotes.
+	// Repeat until the footnote height stops growing (usually 1–2 passes).
 	fnH := 0.0
 	var res *layoutResult
 	for iter := 0; iter < 6; iter++ {
@@ -251,7 +251,7 @@ func Build(d model.Day, fam model.Family, s grid.Settings, cols []model.PersonID
 
 func maxFootH(H, top, M, notesH float64) float64 { return (H - top - M - notesH) * 0.33 }
 
-// notes — место для записей от руки: подпись и линейки.
+// notes is the space for handwritten notes: a caption and ruled lines.
 func notes(b *builder, x0, y0, x1, y1 float64) {
 	if y1-y0 < 24 {
 		return
@@ -262,7 +262,7 @@ func notes(b *builder, x0, y0, x1, y1 float64) {
 	}
 }
 
-// fitSize — наибольший кегль от max до min (шаг 0,5), при котором строка помещается.
+// fitSize is the largest font size from max down to min (step 0.5) at which the line fits.
 func fitSize(s string, w, max, min float64, bo bool) float64 {
 	for sz := max; sz > min; sz -= 0.5 {
 		if width(s, sz, bo) <= w {
@@ -272,8 +272,8 @@ func fitSize(s string, w, max, min float64, bo bool) float64 {
 	return min
 }
 
-// wrap переносит текст по словам. ok=false, если какое-то слово шире строки.
-// first — ширина первой строки (может быть меньше из-за галочки и значка).
+// wrap wraps text by words. ok=false if some word is wider than the line.
+// first is the width of the first line (may be smaller because of the checkbox and icon).
 func wrap(s string, first, rest, size float64, bo bool) (lines []string, ok bool) {
 	words := strings.Fields(s)
 	if len(words) == 0 {
@@ -290,9 +290,9 @@ func wrap(s string, first, rest, size float64, bo bool) (lines []string, ok bool
 			cur = cand
 			continue
 		}
-		if cur == "" { // слово целиком не влезает
+		if cur == "" { // the whole word does not fit
 			if len(lines) == 0 && w < rest && width(wd, size, bo) <= rest {
-				lines, w = append(lines, ""), rest // первая строка остаётся галочке и значку
+				lines, w = append(lines, ""), rest // the first line is left to the checkbox and icon
 				cur = wd
 				continue
 			}
@@ -308,12 +308,12 @@ func wrap(s string, first, rest, size float64, bo bool) (lines []string, ok bool
 	return append(lines, cur), true
 }
 
-// ---------------------------------------------------------------- сетка и события
+// ---------------------------------------------------------------- grid and events
 
 type block struct {
 	ev     int
 	t0, t1 int
-	p0, p1 float64 // в колонках, с учётом дорожек
+	p0, p1 float64 // in columns, lanes included
 	x0, y0 float64
 	x1, y1 float64
 }
@@ -329,7 +329,7 @@ type layoutResult struct {
 	gutter     float64
 	headH      float64
 	blocks     []block
-	numbers    map[int]int // событие → номер сноски
+	numbers    map[int]int // event → footnote number
 	notes      []footnote
 	gridBottom float64
 }
@@ -344,7 +344,7 @@ func layoutGrid(d model.Day, fam model.Family, cols []model.PersonID, names []st
 	r := &layoutResult{d: d, fam: fam, cols: cols, names: names, h24: h24}
 	n := len(cols)
 	if land {
-		// Слева — имена (до двух строк), сверху — часы.
+		// Names on the left (up to two lines), hours on top.
 		r.nameSize = 12
 		maxW := 0.0
 		for _, s := range names {
@@ -391,13 +391,13 @@ func namesFit(names []string, w, h, size float64) bool {
 
 type unit struct {
 	ev, col     int
-	s, e        int // с дорогой — для дорожек
+	s, e        int // with travel time, for lanes
 	lane, lanes int
 }
 
-// placeEvents раскладывает события по колонкам. Пересекающиеся у одного участника
-// события делят колонку на дорожки; соседние колонки одного события без пересечений
-// сливаются в один общий блок.
+// placeEvents distributes events across columns. Events overlapping for one member
+// split the column into lanes; adjacent columns of one event without overlaps
+// merge into a single shared block.
 func (r *layoutResult) placeEvents() {
 	d := r.d
 	idx := grid.ColIndex(r.cols)
@@ -420,7 +420,7 @@ func (r *layoutResult) placeEvents() {
 			}
 			return us[i].e-us[i].s > us[j].e-us[j].s
 		})
-		// жадная раскраска интервалов внутри кластеров пересечений
+		// greedy interval coloring within overlap clusters
 		for i := 0; i < len(us); {
 			j, clEnd := i, us[i].e
 			var laneEnd []int
@@ -447,7 +447,7 @@ func (r *layoutResult) placeEvents() {
 			units[[2]int{u.ev, c}] = u
 		}
 	}
-	// блоки: соседние колонки события сливаются, если в обеих нет пересечений
+	// blocks: adjacent columns of an event merge if neither has overlaps
 	for ei, e := range d.Events {
 		var cs []int
 		for _, p := range e.People {
@@ -476,11 +476,11 @@ func (r *layoutResult) placeEvents() {
 		bl.x0, bl.y0, bl.x1, bl.y1 = r.g.rect(bl.t0, bl.t1, bl.p0, bl.p1)
 		in := 1.2
 		if bl.x1-bl.x0 < 14 || bl.y1-bl.y0 < 14 {
-			in = 0.6 // короткое событие: каждый пункт высоты на счету
+			in = 0.6 // a short event: every point of height counts
 		}
 		bl.x0, bl.y0, bl.x1, bl.y1 = bl.x0+in, bl.y0+in, bl.x1-in, bl.y1-in
 	}
-	// Какие события не помещаются целиком — получают номер и сноску.
+	// Events that do not fit entirely get a number and a footnote.
 	need := map[int]bool{}
 	for _, bl := range r.blocks {
 		if _, ok := r.fit(bl, 0); !ok {
@@ -516,7 +516,7 @@ func firstCol(e model.Event, idx map[model.PersonID]int) int {
 	return m
 }
 
-// describe — полная подпись события для сноски.
+// describe returns the full event label for a footnote.
 func (r *layoutResult) describe(e model.Event) string {
 	parts := []string{model.FormatRange(e.Start, e.End, r.h24) + " " + strings.TrimSpace(e.Title)}
 	var who []string
@@ -554,24 +554,24 @@ func helpText(e model.Event, fam model.Family) string {
 	return fam.Name(e.Help.From) + " → " + fam.Name(e.Help.To)
 }
 
-// ---------------------------------------------------------------- подпись в блоке
+// ---------------------------------------------------------------- label in a block
 
 const (
 	cbSize = 7.0
 	lineK  = 1.18
-	capK   = 0.76 // высота прописных (с запасом) в долях кегля
-	descK  = 0.22 // свисание р, у, д
+	capK   = 0.76 // cap height (with margin) as a fraction of the font size
+	descK  = 0.22 // descender depth (p, y, g)
 )
 
 type placed struct {
-	x, y float64 // начало базовой линии (в локальной системе блока)
+	x, y float64 // baseline start (in the block's local coordinates)
 	s    string
 	size float64
 	bold bool
 }
 
-// label — подпись в локальной системе блока: x вдоль строки, y вниз по строкам.
-// Для повёрнутой подписи (узкий высокий блок) строка идёт снизу вверх.
+// label is a label in the block's local coordinates: x along the line, y down the lines.
+// For a rotated label (narrow tall block) the line runs bottom to top.
 type label struct {
 	cb     [4]float64
 	hasCB  bool
@@ -604,17 +604,17 @@ func (r *layoutResult) content(ev int) content {
 	return c
 }
 
-// mode — что показывать в блоке.
+// mode is what to show in a block.
 type mode uint8
 
 const (
-	mFull      mode = iota // название (со значком) и детали
-	mTitle                 // номер, название (значок — если влезает)
-	mTitleBare             // номер и название без значка
-	mNumber                // только номер
+	mFull      mode = iota // title (with icon) and details
+	mTitle                 // number, title (icon if it fits)
+	mTitleBare             // number and title without icon
+	mNumber                // number only
 )
 
-// layoutLabel раскладывает подпись в рамке w×h. ok=false — не помещается.
+// layoutLabel lays out a label in a w×h box. ok=false if it does not fit.
 func layoutLabel(w, h float64, c content, num int, size float64, m mode) (label, bool) {
 	pad := 2.5
 	if h < 16 || w < 16 {
@@ -644,7 +644,7 @@ func layoutLabel(w, h float64, c content, num int, size float64, m mode) (label,
 			return lb, false
 		}
 		lb.texts = []placed{{pad + indent, y, prefix, size, true}}
-		bottom = y + 0.02*size // у цифр нет свисаний
+		bottom = y + 0.02*size // digits have no descenders
 	} else {
 		t := c.title
 		if prefix != "" {
@@ -687,9 +687,9 @@ func layoutLabel(w, h float64, c content, num int, size float64, m mode) (label,
 
 var titleSizes = []float64{12, 10.5, 9}
 
-// fit подбирает подпись блока. num=0: нужно всё (название и детали), иначе ok=false.
-// num>0: номер сноски в начале; можно показать меньше — полный текст будет в сноске.
-// В узком высоком блоке (альбомный лист, короткие события) подпись поворачивается.
+// fit picks the block label. num=0: everything is required (title and details), otherwise ok=false.
+// num>0: the footnote number comes first; less may be shown, the full text goes to the footnote.
+// In a narrow tall block (landscape sheet, short events) the label is rotated.
 func (r *layoutResult) fit(bl block, num int) (label, bool) {
 	c := r.content(bl.ev)
 	w, h := bl.x1-bl.x0, bl.y1-bl.y0
@@ -727,14 +727,14 @@ func (r *layoutResult) fit(bl block, num int) (label, bool) {
 	if lb, ok := attempt(mNumber, small); ok {
 		return lb, true
 	}
-	// совсем крошечный блок: номер всё равно ставим, пусть и с выходом за край
+	// a tiny block: place the number anyway, even if it overflows
 	return label{texts: []placed{{1, h/2 + 2, fmt.Sprintf("%d.", num), 5, true}}}, true
 }
 
-// place переводит подпись из локальной системы блока в координаты листа.
+// place converts a label from the block's local coordinates to sheet coordinates.
 func (b *builder) place(bl block, lb label) {
 	pt := func(x, y float64) (float64, float64) {
-		if lb.rot { // локальная ось x идёт вверх от левого нижнего угла
+		if lb.rot { // the local x axis runs up from the bottom-left corner
 			return bl.x0 + y, bl.y1 - x
 		}
 		return bl.x0 + x, bl.y0 + y
@@ -763,11 +763,11 @@ func (b *builder) place(bl block, lb label) {
 	}
 }
 
-// ---------------------------------------------------------------- вывод
+// ---------------------------------------------------------------- output
 
 func (r *layoutResult) emit(b *builder) {
 	g := r.g
-	// часы
+	// hours
 	step := 60
 	if g.slotLen()*60 < 26 && !g.land || g.slotLen()*60 < 28 && g.land {
 		step = 120
@@ -789,7 +789,7 @@ func (r *layoutResult) emit(b *builder) {
 			b.text(g.x0-4-w, t+3.2, s, 9, false)
 		}
 	}
-	// линии времени: час — сплошная, полчаса — пунктир
+	// time lines: hour is solid, half hour is dashed
 	for m := g.start + 30; m < g.end; m += 30 {
 		t := g.tpos(m)
 		if m%60 == 0 {
@@ -806,7 +806,7 @@ func (r *layoutResult) emit(b *builder) {
 			}
 		}
 	}
-	// разделители участников и подписи
+	// member separators and labels
 	for i := 0; i < g.n; i++ {
 		p0, p1 := g.ppos(float64(i)), g.ppos(float64(i+1))
 		if i > 0 {
@@ -843,7 +843,7 @@ func (r *layoutResult) emit(b *builder) {
 		b.line(g.x1, g.y0-r.headH+2, g.x1, g.y0, 0.8)
 	}
 
-	// дорога — пунктирные рамки до и после блока
+	// travel time: dashed frames before and after the block
 	for _, bl := range r.blocks {
 		e := r.d.Events[bl.ev]
 		if e.TravelBefore > 0 {
@@ -855,7 +855,7 @@ func (r *layoutResult) emit(b *builder) {
 			b.rect(x0+3, y0+1, x1-3, y1-1, 0.5, false, 2, 1.5)
 		}
 	}
-	// связь несоседних частей одного события — пунктир между ними (под блоками)
+	// link between non-adjacent parts of one event: a dashed line between them (under the blocks)
 	byEv := map[int][]block{}
 	for _, bl := range r.blocks {
 		byEv[bl.ev] = append(byEv[bl.ev], bl)
@@ -872,7 +872,7 @@ func (r *layoutResult) emit(b *builder) {
 			}
 		}
 	}
-	// блоки событий
+	// event blocks
 	for _, bl := range r.blocks {
 		b.rect(bl.x0, bl.y0, bl.x1, bl.y1, 1, true)
 		lb, _ := r.fit(bl, r.numbers[bl.ev])
@@ -880,12 +880,12 @@ func (r *layoutResult) emit(b *builder) {
 	}
 }
 
-// ---------------------------------------------------------------- сноски
+// ---------------------------------------------------------------- footnotes
 
 type fnLayout struct {
 	size  float64
 	cols  int
-	lines [][]string // по сноскам
+	lines [][]string // per footnote
 	h     float64
 }
 
@@ -897,13 +897,13 @@ func layoutNotes(ns []footnote, w float64, size float64, cols int) fnLayout {
 	for i, n := range ns {
 		ind := width("00.", size, true) + 3
 		ls, ok := wrap(n.text, colW-ind, colW-ind, size, false)
-		if !ok { // очень длинное слово — режем по символам, но без потери текста
+		if !ok { // a very long word: break by characters, but without losing text
 			ls = hardWrap(n.text, colW-ind, size)
 		}
 		l.lines = append(l.lines, ls)
 		heights[i] = float64(len(ls)) * lh
 	}
-	// колонки заполняются сверху вниз; высота — максимальная колонка
+	// columns fill top to bottom; the height is the tallest column
 	per := (len(ns) + cols - 1) / cols
 	for c := 0; c < cols; c++ {
 		h := 0.0
@@ -915,7 +915,7 @@ func layoutNotes(ns []footnote, w float64, size float64, cols int) fnLayout {
 	return l
 }
 
-// hardWrap — перенос по символам для слов длиннее строки (ссылки и т. п.).
+// hardWrap breaks words longer than the line by characters (links and the like).
 func hardWrap(s string, w, size float64) []string {
 	var out []string
 	cur := ""
@@ -958,8 +958,8 @@ func footnoteHeight(ns []footnote, w, maxH float64) float64 {
 	return math.Min(chooseNotes(ns, w, maxH).h, maxH) + 10
 }
 
-// drawFootnotes возвращает занятую высоту и число сносок, которые не поместились
-// (о них на листе пишется прямо, а не молча).
+// drawFootnotes returns the height used and the number of footnotes that did not fit
+// (the sheet says so explicitly instead of dropping them silently).
 func drawFootnotes(b *builder, ns []footnote, x0, y0, x1, maxH float64) (float64, int) {
 	if len(ns) == 0 {
 		return 0, 0
@@ -973,7 +973,7 @@ func drawFootnotes(b *builder, ns []footnote, x0, y0, x1, maxH float64) (float64
 	lost := 0
 	reserve := 0.0
 	if l.h > maxH {
-		reserve = lh // строка «не поместилось»
+		reserve = lh // the "did not fit" line
 	}
 	maxY := y0
 	for c := 0; c < l.cols; c++ {

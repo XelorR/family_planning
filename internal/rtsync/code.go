@@ -18,24 +18,24 @@ import (
 	"strings"
 )
 
-// Code — всё, что нужно для подключения, одной строкой:
+// Code is everything needed to connect, as a single string:
 //
 //	https://host:8443/#v=1&pin=…&token=…&key=…
 //
-// Всё секретное — во фрагменте после «#»: если строку случайно открыть в браузере,
-// фрагмент на сервер не уходит. pin — отпечаток ключа TLS сервера (SHA-256 SPKI),
-// token — допуск к серверу, key — ключ семьи (шифрование; без него код — «серверный»,
-// из него создают семью). Код с ключом — как пароль: передавайте только своим.
+// All secrets live in the fragment after "#": if the string is accidentally opened in a browser,
+// the fragment is not sent to the server. pin is the server TLS key fingerprint (SHA-256 SPKI),
+// token grants access to the server, key is the family key (encryption; without it the code is a
+// "server code" used to create a family). A code with a key is like a password: share it only with family.
 type Code struct {
-	URL   string // https://host:port (без «/» в конце)
-	Pin   string // base64url SHA-256 SPKI; пусто — проверка по системным сертификатам
+	URL   string // https://host:port (no trailing "/")
+	Pin   string // base64url SHA-256 SPKI; empty means verify against system certificates
 	Token string
-	Key   []byte // 32 байта; nil — код сервера без семьи
+	Key   []byte // 32 bytes; nil for a server code without a family
 }
 
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
-// String — код в каноническом виде.
+// String returns the code in canonical form.
 func (c Code) String() string {
 	q := url.Values{}
 	q.Set("v", "1")
@@ -48,7 +48,7 @@ func (c Code) String() string {
 	if c.Key != nil {
 		q.Set("key", b64(c.Key))
 	}
-	// Порядок параметров фиксированный — код одинаков на всех устройствах.
+	// Parameter order is fixed, so the code is identical on every device.
 	var parts []string
 	for _, k := range []string{"v", "pin", "token", "key"} {
 		if v := q.Get(k); v != "" {
@@ -58,14 +58,14 @@ func (c Code) String() string {
 	return c.URL + "/#" + strings.Join(parts, "&")
 }
 
-// Errors — ключи перевода (i18n.T в интерфейсе).
+// Errors are translation keys (i18n.T in the UI).
 var (
 	ErrCodeFormat = errors.New(i18n.N("The connection code is not recognized"))
 	ErrCodeHTTPS  = errors.New(i18n.N("The server address must start with https://"))
 	ErrCodeKey    = errors.New(i18n.N("The family key in the code is damaged"))
 )
 
-// ParseCode разбирает код (лишние пробелы и переносы строк, вставленные мессенджером, убираются).
+// ParseCode parses a code (extra spaces and line breaks inserted by messengers are removed).
 func ParseCode(s string) (Code, error) {
 	s = strings.Join(strings.Fields(s), "")
 	u, err := url.Parse(s)
@@ -95,20 +95,20 @@ func ParseCode(s string) (Code, error) {
 	return c, nil
 }
 
-// WithNewFamily — код с новым случайным ключом семьи.
+// WithNewFamily returns the code with a new random family key.
 func (c Code) WithNewFamily() Code {
 	c.Key = make([]byte, 32)
 	if _, err := io.ReadFull(rand.Reader, c.Key); err != nil {
-		panic(err) // crypto/rand не отказывает на поддерживаемых платформах
+		panic(err) // crypto/rand does not fail on supported platforms
 	}
 	return c
 }
 
-// ---------------------------------------------------------------- ключи
+// ---------------------------------------------------------------- keys
 
 type keys struct {
-	space string // имя пространства на сервере (hex), выводится из ключа
-	auth  string // допуск к пространству; сервер хранит только его хэш
+	space string // space name on the server (hex), derived from the key
+	auth  string // access to the space; the server stores only its hash
 	aead  cipher.AEAD
 }
 
@@ -134,9 +134,9 @@ func derive(master []byte) (keys, error) {
 	return keys{space: hex.EncodeToString(k("fp-sync/space/v1", 16)), auth: b64(k("fp-sync/auth/v1", 32)), aead: aead}, nil
 }
 
-// batch — то, что уходит на сервер одним зашифрованным пакетом.
+// batch is what goes to the server as a single encrypted packet.
 type batch struct {
-	N   string `json:"n"` // устройство
+	N   string `json:"n"` // device
 	Ops []Op   `json:"ops"`
 }
 

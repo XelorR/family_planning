@@ -20,7 +20,7 @@ import (
 
 type colorT = color.NRGBA
 
-// Палитра Focus Design.
+// Focus Design palette.
 var (
 	colText     = rgb(0x292929)
 	colMuted    = rgb(0x6b6b6b)
@@ -57,7 +57,7 @@ func fillRect(ops *op.Ops, r image.Rectangle, c color.NRGBA) {
 	paint.FillShape(ops, c, clip.Rect(r).Op())
 }
 
-// box — скруглённый прямоугольник с заливкой и рамкой.
+// box draws a rounded rectangle with a fill and a border.
 func box(ops *op.Ops, r image.Rectangle, radius int, fill, stroke color.NRGBA, width float32) {
 	if r.Empty() {
 		return
@@ -69,7 +69,7 @@ func box(ops *op.Ops, r image.Rectangle, radius int, fill, stroke color.NRGBA, w
 	}
 }
 
-// textIn рисует текст внутри прямоугольника с обрезкой по нему.
+// textIn draws text inside a rectangle, clipped to it.
 func textIn(gtx layout.Context, th *material.Theme, r image.Rectangle, pad int, size unit.Sp, s string,
 	c color.NRGBA, maxLines int, bold bool, align text.Alignment) {
 	inner := r.Inset(pad)
@@ -91,7 +91,7 @@ func textIn(gtx layout.Context, th *material.Theme, r image.Rectangle, pad int, 
 	l.Layout(g)
 }
 
-// recorded — записанный виджет: сначала узнаём размер, потом рисуем фон и сам виджет.
+// recorded is a recorded widget: measure its size first, then draw the background and the widget.
 type recorded struct {
 	call op.CallOp
 	dims layout.Dimensions
@@ -103,7 +103,7 @@ func record(gtx layout.Context, w layout.Widget) recorded {
 	return recorded{call: m.Stop(), dims: d}
 }
 
-// drawIcon рисует контурный значок из встроенного набора в квадрате size×size.
+// drawIcon draws an outline icon from the built-in set in a size×size square.
 func drawIcon(ops *op.Ops, ic *icons.Icon, at image.Point, size int, c color.NRGBA, width float32) {
 	for i, l := range ic.Lines {
 		if len(l) < 2 {

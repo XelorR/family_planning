@@ -66,13 +66,13 @@ func TestExplicit(t *testing.T) {
 	o, _ := parseArgs([]string{"--all"})
 	for _, x := range makePlan(o, Linux).Targets {
 		if x.Explicit {
-			t.Errorf("--all: %s не должен быть обязательным", x)
+			t.Errorf("--all: %s must not be required", x)
 		}
 	}
 	o, _ = parseArgs(nil)
 	for _, x := range makePlan(o, Linux).Targets {
 		if !x.Explicit {
-			t.Errorf("по умолчанию %s обязателен", x)
+			t.Errorf("by default %s is required", x)
 		}
 	}
 }
@@ -80,7 +80,7 @@ func TestExplicit(t *testing.T) {
 func TestArgErrors(t *testing.T) {
 	for _, a := range [][]string{{"--arch", "mips"}, {"--only", "beos"}, {"--package", "msi"}, {"--fdroid", "--all"}, {"--arch"}, {"--bogus"}} {
 		if _, err := parseArgs(a); err == nil {
-			t.Errorf("%v: ожидалась ошибка", a)
+			t.Errorf("%v: error expected", a)
 		}
 	}
 }
@@ -103,7 +103,7 @@ func sampleTree() []pfile {
 
 func need(t *testing.T, tool string) {
 	if _, err := exec.LookPath(tool); err != nil {
-		t.Skip("нет " + tool)
+		t.Skip("no " + tool)
 	}
 }
 
@@ -126,16 +126,16 @@ func TestDeb(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.WriteFile(filepath.Join(d, "p.deb"), data, 0o644)
-	// ar: debian-binary должен быть первым и равен «2.0»
+	// ar: debian-binary must come first and equal "2.0"
 	out := sh(t, d, "mkdir x && cd x && ar x ../p.deb && ls && cat debian-binary && tar -xzOf control.tar.gz ./control && tar -tzvf data.tar.gz")
 	for _, want := range []string{"control.tar.gz", "data.tar.gz", "2.0", "Package: family-planner", "Depends: libc6 (>= 2.34), libegl1", "Installed-Size: 3",
 		"-rwxr-xr-x root/root", "./usr/bin/family-planner", "./usr/share/icons/hicolor/48x48/apps/"} {
 		if !strings.Contains(out, want) {
-			t.Errorf("в .deb нет %q:\n%s", want, out)
+			t.Errorf(".deb lacks %q:\n%s", want, out)
 		}
 	}
 	if fs := strings.Fields(sh(t, d, "ar t p.deb")); strings.Join(fs, " ") != "debian-binary control.tar.gz data.tar.gz" {
-		t.Errorf("порядок членов ar: %v", fs)
+		t.Errorf("ar member order: %v", fs)
 	}
 	if _, err := exec.LookPath("dpkg-deb"); err == nil {
 		sh(t, d, "dpkg-deb -I p.deb && dpkg-deb -c p.deb")
@@ -152,12 +152,12 @@ func TestArchPkg(t *testing.T) {
 	os.WriteFile(filepath.Join(d, "p.pkg.tar.gz"), data, 0o644)
 	list := sh(t, d, "bsdtar -tf p.pkg.tar.gz")
 	if !strings.HasPrefix(list, ".PKGINFO\n") || !strings.Contains(list, "usr/bin/family-planner") || strings.Contains(list, "./") {
-		t.Errorf("содержимое:\n%s", list)
+		t.Errorf("contents:\n%s", list)
 	}
 	info := sh(t, d, "bsdtar -xOf p.pkg.tar.gz .PKGINFO")
 	for _, want := range []string{"pkgname = family-planner", "pkgver = 0.2.0-1", "arch = x86_64", "depend = glibc", "depend = wayland"} {
 		if !strings.Contains(info, want) {
-			t.Errorf(".PKGINFO без %q:\n%s", want, info)
+			t.Errorf(".PKGINFO lacks %q:\n%s", want, info)
 		}
 	}
 }
@@ -176,7 +176,7 @@ func TestRPM(t *testing.T) {
 		"/usr/share/icons/hicolor/48x48/apps/app.familyplanner.png", "libc.so.6(GLIBC_2.34)(64bit)", "rpmlib(FileDigests) <= 4.6.0-1",
 		"family-planner = 0.2.0-1", "family-planner(x86-64) = 0.2.0-1", "0100755 root root"} {
 		if !strings.Contains(info, want) {
-			t.Errorf("rpm: нет %q:\n%s", want, info)
+			t.Errorf("rpm: lacks %q:\n%s", want, info)
 		}
 	}
 	k := sh(t, d, "rpm -Kv --nosignature p.rpm")

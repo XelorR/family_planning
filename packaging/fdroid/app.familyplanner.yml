@@ -1,14 +1,14 @@
-# Рецепт для репозитория fdroiddata (metadata/app.familyplanner.yml).
-# Перед отправкой: SourceCode/IssueTracker, тег vX.Y.Z в репозитории.
+# Recipe for the fdroiddata repository (metadata/app.familyplanner.yml).
+# Before submitting: push the vX.Y.Z tag and check the Builds entry. See docs/publishing/fdroid.md.
 Categories:
   - Time
 License: GPL-3.0-only
 AuthorName: Family Planner
-SourceCode: https://github.com/familyplanner/family-planner
-IssueTracker: https://github.com/familyplanner/family-planner/issues
+SourceCode: https://github.com/xelorr/family_planning
+IssueTracker: https://github.com/xelorr/family_planning/issues
 AutoName: Family Planner
 RepoType: git
-Repo: https://github.com/familyplanner/family-planner.git
+Repo: https://github.com/xelorr/family_planning.git
 
 Builds:
   - versionName: 0.2.0
@@ -21,7 +21,10 @@ Builds:
     build: ./build.sh --fdroid --no-tests
     ndk: r27c
 
-AutoUpdateMode: Version
-UpdateCheckMode: Tags
+# versionCode is derived from VERSION by tools/fpbuild (0.2.0 -> 200) and is not written
+# in any source file, so checkupdates cannot read it; new releases are added by hand
+# (a new Builds entry + CurrentVersion/CurrentVersionCode). See docs/publishing/fdroid.md.
+AutoUpdateMode: None
+UpdateCheckMode: None
 CurrentVersion: 0.2.0
 CurrentVersionCode: 200

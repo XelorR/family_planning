@@ -1,5 +1,5 @@
-// Package model — данные планировщика: участники, события, день.
-// Формат JSON читаемый и версионированный (поле schema).
+// Package model holds the planner data: members, events, the day.
+// The JSON format is human-readable and versioned (the schema field).
 package model
 
 import (
@@ -24,14 +24,14 @@ type Person struct {
 	Archived bool     `json:"archived,omitempty"`
 }
 
-// Help — пометка «кто кому помогает», например Папа → Костя.
+// Help marks "who helps whom", e.g. Dad → Kostya.
 type Help struct {
 	From PersonID `json:"from"`
 	To   PersonID `json:"to"`
 }
 
-// Event — одно событие, даже если у него несколько участников.
-// Start и End — минуты от полуночи, End не включается.
+// Event is a single event, even when it has several members.
+// Start and End are minutes since midnight; End is exclusive.
 type Event struct {
 	ID           string     `json:"id"`
 	Title        string     `json:"title"`
@@ -43,8 +43,8 @@ type Event struct {
 	TravelAfter  int        `json:"travelAfter,omitempty"`
 	Help         *Help      `json:"help,omitempty"`
 	Note         string     `json:"note,omitempty"`
-	Backlog      string     `json:"backlog,omitempty"`  // ID хотелки, из которой создано (этап 4)
-	Template     string     `json:"template,omitempty"` // ID регулярного события (этап 4)
+	Backlog      string     `json:"backlog,omitempty"`  // ID of the backlog wish it was created from (stage 4)
+	Template     string     `json:"template,omitempty"` // ID of the recurring event (stage 4)
 }
 
 func (e Event) Has(p PersonID) bool {
@@ -66,7 +66,7 @@ func (e Event) Clone() Event {
 	return c
 }
 
-// Day — один день: кто участвует (в порядке колонок) и события.
+// Day is a single day: who takes part (in column order) and the events.
 type Day struct {
 	Schema int        `json:"schema"`
 	Date   string     `json:"date"`
@@ -102,13 +102,13 @@ func (d *Day) EventIndex(id string) int {
 	return -1
 }
 
-// Family — список участников (people.json).
+// Family is the member list (people.json).
 type Family struct {
 	Schema int      `json:"schema"`
 	People []Person `json:"people"`
 }
 
-// DefaultFamily — состав по умолчанию; имена на языке интерфейса в момент создания.
+// DefaultFamily is the default member set; names use the interface language at creation time.
 func DefaultFamily() Family {
 	return Family{Schema: SchemaVersion, People: []Person{
 		{ID: "papa", Name: i18n.T("Dad")}, {ID: "mama", Name: i18n.T("Mom")},
@@ -136,7 +136,7 @@ func (f Family) Name(id PersonID) string {
 	return string(id)
 }
 
-// Active — неархивные участники в порядке списка.
+// Active returns the non-archived members in list order.
 func (f Family) Active() []PersonID {
 	var out []PersonID
 	for _, p := range f.People {
@@ -147,12 +147,12 @@ func (f Family) Active() []PersonID {
 	return out
 }
 
-// NewDay — день по умолчанию: все активные участники, событий нет.
+// NewDay is the default day: all active members, no events.
 func NewDay(date string, f Family) Day {
 	return Day{Schema: SchemaVersion, Date: date, People: f.Active(), Events: []Event{}}
 }
 
-// ---------------------------------------------------------------- время
+// ---------------------------------------------------------------- time
 
 func ParseDate(s string) (time.Time, error) { return time.ParseInLocation(DateLayout, s, time.Local) }
 
@@ -163,7 +163,7 @@ func FormatHM(m int) string {
 	return fmt.Sprintf("%d:%02d", m/60, m%60)
 }
 
-// h12 — час в 12-часовом формате и суффикс AM/PM. 0:00 и 24:00 — 12 AM, 12:00 — 12 PM.
+// h12 returns the hour on a 12-hour clock and the AM/PM suffix. 0:00 and 24:00 are 12 AM, 12:00 is 12 PM.
 func h12(m int) (h, mm int, suffix string) {
 	if m < 0 {
 		m = 0
@@ -179,7 +179,7 @@ func h12(m int) (h, mm int, suffix string) {
 	return h, mm, suffix
 }
 
-// FormatTime: «15:30» или «3:30 PM».
+// FormatTime: "15:30" or "3:30 PM".
 func FormatTime(m int, h24 bool) string {
 	if h24 {
 		return FormatHM(m)
@@ -188,7 +188,7 @@ func FormatTime(m int, h24 bool) string {
 	return fmt.Sprintf("%d:%02d %s", h, mm, suf)
 }
 
-// FormatHour — подпись на линейке: «15:00» или «3 PM» (для целого часа).
+// FormatHour is the ruler label: "15:00" or "3 PM" (for a whole hour).
 func FormatHour(m int, h24 bool) string {
 	if h24 || m%60 != 0 {
 		return FormatTime(m, h24)
@@ -197,7 +197,7 @@ func FormatHour(m int, h24 bool) string {
 	return fmt.Sprintf("%d %s", h, suf)
 }
 
-// FormatRange: «15:00–16:30», «3:00–4:30 PM» или «11:30 AM–12:15 PM».
+// FormatRange: "15:00–16:30", "3:00–4:30 PM" or "11:30 AM–12:15 PM".
 func FormatRange(s, e int, h24 bool) string {
 	if h24 {
 		return FormatHM(s) + "–" + FormatHM(e)
@@ -210,7 +210,7 @@ func FormatRange(s, e int, h24 bool) string {
 	return FormatTime(s, false) + "–" + FormatTime(e, false)
 }
 
-// HumanDate: «31 декабря 2026, четверг» / «Thursday, December 31, 2026».
+// HumanDate: "Thursday, December 31, 2026" in the interface language (see i18n.HumanDate).
 func HumanDate(date string) string {
 	t, err := ParseDate(date)
 	if err != nil {
@@ -227,10 +227,10 @@ func AddDays(date string, n int) string {
 	return t.AddDate(0, 0, n).Format(DateLayout)
 }
 
-// ---------------------------------------------------------------- пересечения
+// ---------------------------------------------------------------- overlaps
 
-// Conflicts возвращает ID событий, у которых хотя бы для одного присутствующего
-// участника есть пересечение по времени с другим событием (включая дорогу).
+// Conflicts returns the IDs of events that, for at least one present member,
+// overlap in time with another event (travel time included).
 func Conflicts(d Day) map[string]bool {
 	out := map[string]bool{}
 	type iv struct {
@@ -254,7 +254,7 @@ func Conflicts(d Day) map[string]bool {
 	return out
 }
 
-// NewID — короткий уникальный идентификатор с префиксом.
+// NewID is a short unique identifier with a prefix.
 func NewID(prefix string, now time.Time, rnd uint32) string {
 	return fmt.Sprintf("%s%s%04x", prefix, base36(now.UnixMilli()), rnd&0xffff)
 }
@@ -272,7 +272,7 @@ func base36(v int64) string {
 	return string(b)
 }
 
-// HeaderDate: «Четверг, 31 декабря 2026» / «Thursday, December 31, 2026» — заголовок листа.
+// HeaderDate is the sheet header date in the interface language (see i18n.HeaderDate).
 func HeaderDate(date string) string {
 	t, err := ParseDate(date)
 	if err != nil {

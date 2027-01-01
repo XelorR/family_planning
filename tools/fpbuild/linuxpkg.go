@@ -31,7 +31,7 @@ func pkgLicense() string {
 	if l := os.Getenv("FP_LICENSE"); l != "" {
 		return l
 	}
-	return "GPL-3.0-only" // см. LICENSE
+	return "GPL-3.0-only" // see LICENSE
 }
 
 func maintainer() string {
@@ -41,14 +41,14 @@ func maintainer() string {
 	return "Family Planner <family-planner@localhost>"
 }
 
-// pfile — файл пакета: путь без ведущего «/».
+// pfile is a package file: a path without the leading "/".
 type pfile struct {
 	path string
 	mode int64
 	data []byte
 }
 
-// linuxTree — файлы для /usr из папки сборки.
+// linuxTree returns the files for /usr from the build folder.
 func (b *Build) linuxTree(t Target) ([]pfile, error) {
 	stage := b.out[t.String()]
 	if stage == "" {
@@ -72,7 +72,7 @@ func (b *Build) linuxTree(t Target) ([]pfile, error) {
 	if err := add(filepath.Join(stage, appID+".metainfo.xml"), "usr/share/metainfo/"+appID+".metainfo.xml", 0o644); err != nil {
 		return nil, err
 	}
-	// Текст лицензии: /usr/share/licenses (Fedora, openSUSE, Arch) и /usr/share/doc (Debian)
+	// License text: /usr/share/licenses (Fedora, openSUSE, Arch) and /usr/share/doc (Debian)
 	if lic, err := os.ReadFile(filepath.Join(b.Root, "LICENSE")); err == nil {
 		fs = append(fs, pfile{"usr/share/licenses/" + binName + "/LICENSE", 0o644, lic},
 			pfile{"usr/share/doc/" + binName + "/copyright", 0o644, lic})
@@ -88,7 +88,7 @@ func (b *Build) linuxTree(t Target) ([]pfile, error) {
 	return fs, nil
 }
 
-// dirsOf — все родительские папки файлов (для deb и Arch).
+// dirsOf returns all parent folders of the files (for deb and Arch).
 func dirsOf(fs []pfile) []string {
 	seen := map[string]bool{}
 	var out []string
@@ -104,12 +104,12 @@ func dirsOf(fs []pfile) []string {
 	return out
 }
 
-// ---------------------------------------------------------------- зависимости из ELF
+// ---------------------------------------------------------------- dependencies from the ELF
 
 type elfDeps struct {
 	libs  []string // DT_NEEDED
-	glibc string   // старшая нужная версия GLIBC_x.y
-	vers  []string // libc.so.6(GLIBC_2.34) и т. п. — для rpm
+	glibc string   // highest required GLIBC_x.y version
+	vers  []string // libc.so.6(GLIBC_2.34) and so on, for rpm
 }
 
 func readELFDeps(bin string) (elfDeps, error) {
@@ -182,7 +182,7 @@ func mapDeps(libs []string, m map[string]string, fmtName string) []string {
 	for _, l := range libs {
 		p, ok := m[l]
 		if !ok {
-			warnf("%s: не знаю пакет для %s — зависимость не указана", fmtName, l)
+			warnf("%s: no known package for %s; dependency not declared", fmtName, l)
 			continue
 		}
 		if !seen[p] {
@@ -201,7 +201,7 @@ func (b *Build) binDeps(t Target) (elfDeps, error) {
 	}
 	d, err := readELFDeps(filepath.Join(stage, binName))
 	if err != nil {
-		return d, fail("не удалось прочитать зависимости программы: %v", err)
+		return d, fail("could not read the program's dependencies: %v", err)
 	}
 	return d, nil
 }
@@ -392,7 +392,7 @@ func buildArchPkg(version, arch string, deps []string, fs []pfile, mtime time.Ti
 	return writeTarGz(entries, mtime)
 }
 
-// ================================================================ .rpm (формат v4, без rpmbuild)
+// ================================================================ .rpm (format v4, without rpmbuild)
 
 var rpmArch = map[string]string{"amd64": "x86_64", "arm64": "aarch64", "ppc64le": "ppc64le"}
 
@@ -405,7 +405,7 @@ func (b *Build) pkgRPM(t Target) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// В rpm зависимости — по soname: одинаково для Fedora и openSUSE.
+	// rpm dependencies are by soname: identical for Fedora and openSUSE.
 	var req []string
 	for _, l := range d.libs {
 		req = append(req, l+"()(64bit)")
@@ -440,7 +440,7 @@ type rpmTag struct {
 	val      any // string, []string, []int32, []int16, []byte
 }
 
-// rpmHeader — заголовок с областью immutable (region) в начале, как у rpmbuild.
+// rpmHeader is a header with the immutable region at the start, as rpmbuild writes it.
 func rpmHeader(region int, tags []rpmTag) []byte {
 	sort.Slice(tags, func(i, j int) bool { return tags[i].tag < tags[j].tag })
 	var store bytes.Buffer
@@ -480,7 +480,7 @@ func rpmHeader(region int, tags []rpmTag) []byte {
 		}
 	}
 	il := int32(len(idx) + 1)
-	// хвост области: копия записи region с отрицательным смещением на начало индекса
+	// region trailer: a copy of the region entry with a negative offset to the index start
 	trailerOff := int32(store.Len())
 	binary.Write(&store, binary.BigEndian, []int32{int32(region), rpmBin, -il * 16, 16})
 	var h bytes.Buffer
@@ -510,7 +510,7 @@ func cpioEntry(w *bytes.Buffer, ino int, name string, mode int64, mtime int64, d
 func buildRPM(m rpmMeta, fs []pfile, mtime time.Time) ([]byte, error) {
 	nevr := fmt.Sprintf("%s-%s-%s", binName, m.Version, m.Release)
 	mt := int32(mtime.Unix())
-	// payload: cpio newc, пути с «./», порядок — как в списке файлов заголовка
+	// payload: cpio newc, paths with "./", in the order of the header file list
 	var cpio bytes.Buffer
 	var sizes, mtimes, flags, verify, devs, inodes, dirIdx []int32
 	var modes, rdevs []int16
@@ -592,11 +592,11 @@ func buildRPM(m rpmMeta, fs []pfile, mtime time.Time) ([]byte, error) {
 	var out bytes.Buffer
 	lead := make([]byte, 96)
 	copy(lead, []byte{0xed, 0xab, 0xee, 0xdb, 3, 0})
-	binary.BigEndian.PutUint16(lead[6:], 0) // двоичный пакет
+	binary.BigEndian.PutUint16(lead[6:], 0) // binary package
 	binary.BigEndian.PutUint16(lead[8:], 1)
 	copy(lead[10:76], nevr)
 	binary.BigEndian.PutUint16(lead[76:], 1) // linux
-	binary.BigEndian.PutUint16(lead[78:], 5) // подпись в формате заголовка
+	binary.BigEndian.PutUint16(lead[78:], 5) // signature in header format
 	out.Write(lead)
 	out.Write(sig)
 	for out.Len()%8 != 0 {
@@ -611,7 +611,7 @@ func buildRPM(m rpmMeta, fs []pfile, mtime time.Time) ([]byte, error) {
 
 var flatpakArch = map[string]string{"amd64": "x86_64", "arm64": "aarch64"}
 
-const flatpakRuntime = "24.08"
+const flatpakRuntime = "26.08" // current freedesktop stable branch; 24.08 is end-of-life
 
 func (b *Build) pkgFlatpak(t Target) (string, error) {
 	if msg := b.depsFail[(Pkg{"flatpak", t}).String()]; msg != "" {
@@ -619,14 +619,14 @@ func (b *Build) pkgFlatpak(t Target) (string, error) {
 	}
 	fa, ok := flatpakArch[t.Arch]
 	if !ok {
-		return "", skip("Flatpak не выпускает среду для %s", t.Arch)
+		return "", skip("Flatpak provides no runtime for %s", t.Arch)
 	}
 	if runtime.GOOS != "linux" || t.Arch != runtime.GOARCH {
-		return "", skip("flatpak %s собирается на Linux %s", t.Arch, t.Arch)
+		return "", skip("flatpak %s is built on Linux %s", t.Arch, t.Arch)
 	}
 	d, err := b.binDeps(t)
 	if err == nil && verLess("2.40", d.glibc) {
-		warnf("программе нужна glibc %s, а в среде Flatpak %s — %s: пакет может не запуститься", d.glibc, flatpakRuntime, "2.40")
+		warnf("the program needs glibc %s; the Flatpak runtime %s is only known to have %s or newer: if the package fails to start, check the runtime glibc", d.glibc, flatpakRuntime, "2.40")
 	}
 	dir := filepath.Join(b.BuildDir, "flatpak-"+t.Arch)
 	os.RemoveAll(dir)
@@ -643,7 +643,7 @@ func (b *Build) pkgFlatpak(t Target) (string, error) {
 	repo := filepath.Join(dir, "repo")
 	if err := run(cmdOpt{dir: dir}, "flatpak-builder", "--user", "--install-deps-from=flathub", "--force-clean", "--arch="+fa,
 		"--repo="+repo, filepath.Join(dir, "build"), manifest); err != nil {
-		return "", fail("flatpak-builder не удался")
+		return "", fail("flatpak-builder failed")
 	}
 	out := filepath.Join(b.Dist, b.distName(t, ".flatpak"))
 	if err := run(cmdOpt{}, "flatpak", "build-bundle", "--arch="+fa, "--runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo", repo, out, appID); err != nil {
@@ -652,8 +652,8 @@ func (b *Build) pkgFlatpak(t Target) (string, error) {
 	return out, nil
 }
 
-// Готовая программа из папки сборки. Доступ к домашней папке — чтобы выбрать папку
-// Syncthing; сеть — только для синхронизации в реальном времени.
+// The finished program from the build folder. Home folder access is for choosing the
+// Syncthing folder; network access is only for real-time sync.
 const flatpakManifest = `app-id: app.familyplanner
 runtime: org.freedesktop.Platform
 runtime-version: '@RUNTIME@'

@@ -9,10 +9,10 @@ import android.os.Bundle;
 import android.provider.Settings;
 
 /**
- * Сообщения об ошибках — английские ключи: Go переводит их на язык интерфейса.
- * Прозрачная служебная активити: запрашивает доступ к файлам, открывает системный
- * выбор папки и возвращает результат в Storage. Отдельная, чтобы не наследоваться
- * от GioActivity и не зависеть от её внутреннего устройства.
+ * Error messages are English keys: Go translates them into the interface language.
+ * A transparent helper activity: it requests file access, opens the system folder
+ * picker and returns the result to Storage. It is separate so that it does not inherit
+ * from GioActivity and does not depend on its internals.
  */
 public final class PickerActivity extends Activity {
     private static final int REQ_ALL_FILES = 41;
@@ -22,7 +22,7 @@ public final class PickerActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if (state != null) return; // пересоздана системой — запрос уже идёт
+        if (state != null) return; // recreated by the system: the request is already in progress
         if (Storage.hasAccess(this)) launchTreePicker();
         else requestAccess();
     }

@@ -36,22 +36,22 @@ func readDay(t *testing.T, root, date string) model.Day {
 	return d
 }
 
-// Критерий: рамкой от Папы 7:00 до соседней колонки 8:00 создаётся ОДНО общее событие.
+// Criterion: a frame from Dad 7:00 to the adjacent column 8:00 creates ONE shared event.
 func TestAcceptanceFrameCreatesOneSharedEvent(t *testing.T) {
 	root := t.TempDir()
 	p := open(t, root, "2026-12-31")
 	cols := p.Columns()
 	l := grid.Layout{Cols: cols, Start: 420, End: 1260, Step: 15, SlotPx: 20, ColPx: 100}
-	a := l.CellAt(10, 1)                     // Папа, 7:00
-	b := l.CellAt(1*100+50, l.TimePx(480)-1) // соседняя колонка, слот 7:45
+	a := l.CellAt(10, 1)                     // Dad, 7:00
+	b := l.CellAt(1*100+50, l.TimePx(480)-1) // adjacent column, slot 7:45
 	s, e, c0, c1 := grid.FrameSpan(a, b, l.Step)
-	if _, err := p.CreateEvent("Завтрак", s, e, cols[c0:c1+1]); err != nil {
+	if _, err := p.CreateEvent("Breakfast", s, e, cols[c0:c1+1]); err != nil {
 		t.Fatal(err)
 	}
 	p.Flush()
 	d := readDay(t, root, "2026-12-31")
 	if len(d.Events) != 1 {
-		t.Fatalf("событий %d", len(d.Events))
+		t.Fatalf("%d events", len(d.Events))
 	}
 	ev := d.Events[0]
 	if ev.Start != 420 || ev.End != 480 || !reflect.DeepEqual(ev.People, []model.PersonID{"papa", "mama"}) {
@@ -59,45 +59,45 @@ func TestAcceptanceFrameCreatesOneSharedEvent(t *testing.T) {
 	}
 }
 
-// Критерий: день на двоих, затем следующий на четверых — ничего не потеряно.
+// Criterion: a day for two, then the next day for four; nothing is lost.
 func TestAcceptanceTwoThenFour(t *testing.T) {
 	root := t.TempDir()
 	p := open(t, root, "2027-01-01")
-	if _, err := p.CreateEvent("Работа", 540, 1080, []model.PersonID{"mama"}); err != nil {
+	if _, err := p.CreateEvent("Work", 540, 1080, []model.PersonID{"mama"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.CreateEvent("Школа", 480, 780, []model.PersonID{"son", "daughter"}); err != nil {
+	if _, err := p.CreateEvent("School", 480, 780, []model.PersonID{"son", "daughter"}); err != nil {
 		t.Fatal(err)
 	}
-	// день на двоих: дети уехали
+	// a day for two: the kids are away
 	_ = p.SetPresent("son", false)
 	_ = p.SetPresent("daughter", false)
-	if _, err := p.CreateEvent("Кино", 1140, 1260, []model.PersonID{"papa", "mama"}); err != nil {
+	if _, err := p.CreateEvent("Cinema", 1140, 1260, []model.PersonID{"papa", "mama"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := p.Columns(); !reflect.DeepEqual(got, []model.PersonID{"papa", "mama"}) {
-		t.Fatalf("колонки %v", got)
+		t.Fatalf("columns %v", got)
 	}
-	// следующий день — на четверых
+	// the next day is for four
 	p.Open("2027-01-02")
 	if len(p.Columns()) != 4 {
-		t.Fatalf("новый день: %v", p.Columns())
+		t.Fatalf("new day: %v", p.Columns())
 	}
-	_, _ = p.CreateEvent("Каток", 600, 720, []model.PersonID{"papa", "mama", "son", "daughter"})
+	_, _ = p.CreateEvent("Skating", 600, 720, []model.PersonID{"papa", "mama", "son", "daughter"})
 	p.Flush()
-	// перезапуск
+	// restart
 	p2 := open(t, root, "2027-01-01")
 	if len(p2.Day.Events) != 3 || len(p2.Columns()) != 2 {
-		t.Fatalf("день 1 после перезапуска: %d событий, колонки %v", len(p2.Day.Events), p2.Columns())
+		t.Fatalf("day 1 after restart: %d events, columns %v", len(p2.Day.Events), p2.Columns())
 	}
 	_ = p2.SetPresent("son", true)
 	_ = p2.SetPresent("daughter", true)
 	if len(p2.Columns()) != 4 || len(grid.Parts(p2.Day, p2.Columns())) != 3 {
-		t.Fatal("события детей не вернулись")
+		t.Fatal("the kids' events did not come back")
 	}
 	p2.Open("2027-01-02")
 	if len(p2.Day.Events) != 1 || len(p2.Day.Events[0].People) != 4 {
-		t.Fatalf("день 2: %+v", p2.Day.Events)
+		t.Fatalf("day 2: %+v", p2.Day.Events)
 	}
 }
 
@@ -107,42 +107,42 @@ func TestUndoRedoSingleStepPerAction(t *testing.T) {
 	ev := p.Day.Events[0]
 	moved := grid.Move(ev, p.Columns(), 1, 60)
 	_ = p.UpdateEvent(moved)
-	_ = p.UpdateEvent(moved) // без изменений — не создаёт пункт отмены
+	_ = p.UpdateEvent(moved) // no change: must not create an undo entry
 	_ = p.MoveColumn(0, 3)
 	if !p.Undo() || !reflect.DeepEqual(p.Columns(), []model.PersonID{"papa", "mama", "son", "daughter"}) {
-		t.Fatal("undo колонок")
+		t.Fatal("undo of columns")
 	}
 	if !p.Undo() || p.Day.Events[0].Start != 480 {
-		t.Fatal("undo перемещения")
+		t.Fatal("undo of move")
 	}
 	if !p.Undo() || len(p.Day.Events) != 0 || p.CanUndo() {
-		t.Fatal("undo создания")
+		t.Fatal("undo of create")
 	}
 	if !p.Redo() || p.Day.Events[0].ID != id || !p.Redo() || p.Day.Events[0].Start != 540 {
 		t.Fatal("redo")
 	}
 	_ = p.DeleteEvent(id)
 	if p.CanRedo() {
-		t.Fatal("новая правка должна очищать redo")
+		t.Fatal("a new edit must clear redo")
 	}
 }
 
 func TestPeopleAddRenameArchive(t *testing.T) {
 	root := t.TempDir()
 	p := open(t, root, "2026-12-31")
-	id, err := p.AddPerson("Костя")
+	id, err := p.AddPerson("Kostya")
 	if err != nil || !p.Day.Present(id) {
 		t.Fatal(err)
 	}
-	_ = p.RenamePerson("son", "Костя-старший")
+	_ = p.RenamePerson("son", "Kostya Sr.")
 	_ = p.ArchivePerson("daughter", true)
 	p.Flush()
 	p2 := open(t, root, "2027-01-05")
-	if p2.Family.Name("son") != "Костя-старший" || p2.Day.Present("daughter") || !p2.Day.Present(id) {
+	if p2.Family.Name("son") != "Kostya Sr." || p2.Day.Present("daughter") || !p2.Day.Present(id) {
 		t.Fatalf("%+v / %v", p2.Family, p2.Day.People)
 	}
 	if p2.Undo() {
-		t.Fatal("история не должна переходить между запусками")
+		t.Fatal("history must not carry over between runs")
 	}
 }
 
@@ -153,16 +153,16 @@ func TestBrokenDayIsNotOverwritten(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(root, "days", "2026-12-31.json"), bad, 0o644)
 	p := open(t, root, "2026-12-31")
 	if p.ReadOnly == "" {
-		t.Fatal("ожидался режим только чтения")
+		t.Fatal("read-only mode expected")
 	}
 	if _, err := p.CreateEvent("X", 480, 540, []model.PersonID{"papa"}); err == nil {
-		t.Fatal("правка повреждённого дня должна отклоняться")
+		t.Fatal("editing a damaged day must be rejected")
 	}
 	p.Flush()
 	if b, _ := os.ReadFile(filepath.Join(root, "days", "2026-12-31.json")); string(b) != string(bad) {
-		t.Fatal("повреждённый файл перезаписан")
+		t.Fatal("the damaged file was overwritten")
 	}
-	p.Open("2027-01-01") // другие дни работают
+	p.Open("2027-01-01") // other days still work
 	if _, err := p.CreateEvent("X", 480, 540, []model.PersonID{"papa"}); err != nil {
 		t.Fatal(err)
 	}
@@ -172,33 +172,33 @@ func TestBrokenPeopleBlocksOnlyPeopleEdits(t *testing.T) {
 	root := t.TempDir()
 	_ = os.WriteFile(filepath.Join(root, "people.json"), []byte("{oops"), 0o644)
 	p := open(t, root, "2026-12-31")
-	if _, err := p.AddPerson("Костя"); err == nil {
-		t.Fatal("правка участников при повреждённом people.json должна отклоняться")
+	if _, err := p.AddPerson("Kostya"); err == nil {
+		t.Fatal("editing members with a damaged people.json must be rejected")
 	}
 	if _, err := p.CreateEvent("X", 480, 540, []model.PersonID{"papa"}); err != nil {
 		t.Fatal(err)
 	}
 	p.Flush()
 	if b, _ := os.ReadFile(filepath.Join(root, "people.json")); string(b) != "{oops" {
-		t.Fatal("people.json перезаписан")
+		t.Fatal("people.json was overwritten")
 	}
 }
 
 func TestExternalChangeReloadsButOwnWriteIgnored(t *testing.T) {
 	root := t.TempDir()
 	p := open(t, root, "2026-12-31")
-	_, _ = p.CreateEvent("Своё", 480, 540, []model.PersonID{"papa"})
+	_, _ = p.CreateEvent("Mine", 480, 540, []model.PersonID{"papa"})
 	p.Flush()
 	if p.External([]string{DayFile("2026-12-31")}) {
-		t.Fatal("собственная запись принята за внешнюю")
+		t.Fatal("our own write was taken for an external one")
 	}
-	// «Syncthing» привёз новую версию дня
+	// "Syncthing" delivered a new version of the day
 	d := readDay(t, root, "2026-12-31")
-	d.Events = append(d.Events, model.Event{ID: "ext", Title: "С телефона", Start: 600, End: 660, People: []model.PersonID{"mama"}})
+	d.Events = append(d.Events, model.Event{ID: "ext", Title: "From the phone", Start: 600, End: 660, People: []model.PersonID{"mama"}})
 	b, _ := json.Marshal(d)
 	_ = store.WriteFileAtomic(filepath.Join(root, "days", "2026-12-31.json"), b)
 	if !p.External([]string{DayFile("2026-12-31"), DayFile("2027-01-01")}) || len(p.Day.Events) != 2 {
-		t.Fatalf("внешнее изменение не подхвачено: %+v", p.Day.Events)
+		t.Fatalf("external change not picked up: %+v", p.Day.Events)
 	}
 }
 
@@ -217,7 +217,7 @@ func TestFutureSchemaReadOnly(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(root, "days", "2026-12-31.json"), []byte(`{"schema":99,"date":"2026-12-31","people":["papa"],"events":[]}`), 0o644)
 	p := open(t, root, "2026-12-31")
 	if p.ReadOnly == "" || p.CanUndo() {
-		t.Fatal("ожидался режим только чтения")
+		t.Fatal("read-only mode expected")
 	}
 }
 

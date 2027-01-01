@@ -18,20 +18,20 @@ func (b *Build) ensureGogio() error {
 		return err
 	}
 	if e.Version == "" {
-		return fail("версия gogio не закреплена. Выполните: ./build.sh --pin")
+		return fail("the gogio version is not pinned. Run: ./build.sh --pin")
 	}
 	gomod, _ := os.ReadFile(filepath.Join(b.Root, "go.mod"))
 	if !strings.Contains(string(gomod), "gioui.org v") {
-		return fail("gioui.org не закреплён в go.mod. Выполните: ./build.sh --pin")
+		return fail("gioui.org is not pinned in go.mod. Run: ./build.sh --pin")
 	}
 	bin := filepath.Join(b.Tools, "bin")
 	path := filepath.Join(bin, exe("gogio"))
 	stamp := filepath.Join(bin, ".gogio-version")
 	if v, _ := os.ReadFile(stamp); string(v) != e.Version || !exists(path) {
-		logf("Устанавливаю gogio %s в .tools/bin", e.Version)
+		logf("Installing gogio %s into .tools/bin", e.Version)
 		os.MkdirAll(bin, 0o755)
 		if err := run(cmdOpt{dir: b.Tools, env: []string{"GOBIN=" + bin}}, "go", "install", "gioui.org/cmd/gogio@"+e.Version); err != nil {
-			return fail("go install gogio не удался")
+			return fail("go install gogio failed")
 		}
 		os.WriteFile(stamp, []byte(e.Version), 0o644)
 	}
@@ -41,13 +41,13 @@ func (b *Build) ensureGogio() error {
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
-// cleanSyso: gogio кладёт ресурс Windows (.syso) в папку пакета; Go определяет платформу
-// файла по имени до первой точки, поэтому имя с версией попадает во все сборки и ломает
-// компоновку под Android. Чистим до и после каждого шага.
+// cleanSyso: gogio puts a Windows resource (.syso) into the package folder; Go derives a file's
+// platform from the name up to the first dot, so a name with a version ends up in every build and
+// breaks linking for Android. It is cleaned before and after every step.
 func (b *Build) cleanSyso() {
 	m, _ := filepath.Glob(filepath.Join(b.Root, "cmd", "familyplanner", "*.syso"))
 	for _, f := range m {
-		logf("Удаляю сгенерированный ресурс: %s", filepath.Base(f))
+		logf("Removing a generated resource: %s", filepath.Base(f))
 		os.Remove(f)
 	}
 }
@@ -62,7 +62,7 @@ func jdkLockName() (string, bool) {
 		return "jdk-mac-aarch64", true
 	case "darwin/amd64":
 		return "jdk-mac-x64", true
-	case "windows/amd64", "windows/arm64": // Windows на ARM запускает x64 JDK в эмуляции
+	case "windows/amd64", "windows/arm64": // Windows on ARM runs the x64 JDK under emulation
 		return "jdk-windows-x64", true
 	}
 	return "", false
@@ -72,16 +72,16 @@ func (b *Build) ensureJDK() error {
 	if b.javaHome != "" {
 		return nil
 	}
-	if b.O.FDroid { // F-Droid: JDK из окружения сборочного сервера
+	if b.O.FDroid { // F-Droid: the JDK comes from the build server environment
 		b.javaHome = os.Getenv("JAVA_HOME")
 		if b.javaHome == "" && !lookPath("javac") {
-			return fail("--fdroid: нет JAVA_HOME и javac в PATH")
+			return fail("--fdroid: no JAVA_HOME and no javac in PATH")
 		}
 		return nil
 	}
 	name, ok := jdkLockName()
 	if !ok {
-		return skip("Android SDK не выпускается для %s/%s — соберите APK на Linux x86-64, macOS или Windows", runtime.GOOS, runtime.GOARCH)
+		return skip("the Android SDK is not published for %s/%s; build the APK on Linux x86-64, macOS or Windows", runtime.GOOS, runtime.GOARCH)
 	}
 	e, err := b.lock.must(name)
 	if err != nil {
@@ -99,7 +99,7 @@ func (b *Build) ensureJDK() error {
 		}
 		os.RemoveAll(dir)
 		if err := extract(f, dir, 1); err != nil {
-			return fail("не удалось распаковать JDK: %v", err)
+			return fail("could not unpack the JDK: %v", err)
 		}
 		os.WriteFile(filepath.Join(dir, ".fp-ok"), nil, 0o644)
 	}
@@ -114,7 +114,7 @@ func (b *Build) java(tool string) string {
 	return filepath.Join(b.javaHome, "bin", exe(tool))
 }
 
-// javaEnv — переменные для gogio, sdkmanager, d8, apksigner.
+// javaEnv returns the variables for gogio, sdkmanager, d8, apksigner.
 func (b *Build) javaEnv() []string {
 	if b.javaHome == "" {
 		return nil
@@ -142,10 +142,10 @@ func (b *Build) ensureAndroidSDK() error {
 	plat, _ := b.lock.must("android-platform")
 	ndk, _ := b.lock.must("android-ndk")
 	if b.O.FDroid {
-		// F-Droid: SDK и NDK даёт сборочный сервер (поле ndk: в рецепте).
+		// F-Droid: the build server provides the SDK and NDK (the ndk: field in the recipe).
 		sdk := firstEnv("ANDROID_HOME", "ANDROID_SDK_ROOT")
 		if sdk == "" {
-			return fail("--fdroid: не задан ANDROID_HOME")
+			return fail("--fdroid: ANDROID_HOME is not set")
 		}
 		b.sdk = sdk
 		b.ndkRoot = firstEnv("ANDROID_NDK_HOME", "ANDROID_NDK_ROOT", "ANDROID_NDK")
@@ -155,7 +155,7 @@ func (b *Build) ensureAndroidSDK() error {
 		b.btDir = filepath.Join(sdk, "build-tools", bt.Version)
 		for _, p := range []string{filepath.Join(b.btDir, exe("aapt2")), filepath.Join(sdk, "platforms", plat.Version, "android.jar"), filepath.Join(b.ndkRoot, "toolchains")} {
 			if !exists(p) {
-				return fail("--fdroid: нет %s (нужны build-tools %s, %s, NDK %s)", p, bt.Version, plat.Version, ndk.Version)
+				return fail("--fdroid: %s is missing (build-tools %s, %s, NDK %s are required)", p, bt.Version, plat.Version, ndk.Version)
 			}
 		}
 		return nil
@@ -173,7 +173,7 @@ func (b *Build) ensureAndroidSDK() error {
 		dst := filepath.Join(sdk, "cmdline-tools", "latest")
 		os.RemoveAll(dst)
 		if err := extract(f, dst, 1); err != nil {
-			return fail("не удалось распаковать cmdline-tools: %v", err)
+			return fail("could not unpack cmdline-tools: %v", err)
 		}
 	}
 	env := append(b.javaEnv(), "ANDROID_USER_HOME="+filepath.Join(b.Tools, "android-user-home"), "ANDROID_PREFS_ROOT="+filepath.Join(b.Tools, "android-user-home"))
@@ -184,22 +184,22 @@ func (b *Build) ensureAndroidSDK() error {
 		if !exists(filepath.Join(sdk, "licenses", "android-sdk-license")) {
 			switch {
 			case isTerminal(os.Stdin):
-				logf("Нужно согласие с лицензиями Android SDK. sdkmanager покажет тексты; сборка APK продолжится только при ответе «y».")
+				logf("The Android SDK licenses must be accepted. sdkmanager will show them; the APK build continues only if you answer \"y\".")
 				runInteractive(env, sm, "--sdk_root="+sdk, "--licenses")
 			case b.O.AcceptLicenses:
-				logf("Лицензии Android SDK приняты параметром --accept-android-licenses")
+				logf("Android SDK licenses accepted with --accept-android-licenses")
 				runWithInput(env, strings.Repeat("y\n", 50), sm, "--sdk_root="+sdk, "--licenses")
 			default:
-				return fail("требуется согласие с лицензиями Android SDK. Запустите в терминале или добавьте --accept-android-licenses, если вы их прочитали и принимаете.")
+				return fail("the Android SDK licenses must be accepted. Run in a terminal, or add --accept-android-licenses if you have read and accept them.")
 			}
 			if !exists(filepath.Join(sdk, "licenses", "android-sdk-license")) {
-				return fail("лицензии Android SDK не приняты — APK не собирается")
+				return fail("the Android SDK licenses were not accepted; the APK is not built")
 			}
 		}
-		// sdkmanager сам проверяет контрольные суммы пакетов по подписанному манифесту Google.
-		logf("Устанавливаю build-tools;%s, platforms;%s, ndk;%s в .tools/android-sdk", bt.Version, plat.Version, ndk.Version)
+		// sdkmanager verifies package checksums itself against Google's signed manifest.
+		logf("Installing build-tools;%s, platforms;%s, ndk;%s into .tools/android-sdk", bt.Version, plat.Version, ndk.Version)
 		if err := run(cmdOpt{env: env}, sm, "--sdk_root="+sdk, "--install", "build-tools;"+bt.Version, "platforms;"+plat.Version, "ndk;"+ndk.Version); err != nil {
-			return fail("sdkmanager не смог установить пакеты Android SDK")
+			return fail("sdkmanager could not install the Android SDK packages")
 		}
 	}
 	b.sdk = sdk
@@ -219,9 +219,9 @@ func (b *Build) androidEnv() []string {
 	return append(b.javaEnv(), "ANDROID_HOME="+b.sdk, "ANDROID_SDK_ROOT="+b.sdk, "ANDROID_NDK_ROOT="+b.ndkRoot, "ANDROID_NDK_HOME="+b.ndkRoot)
 }
 
-// ---------------------------------------------------------------- контейнер для Linux
+// ---------------------------------------------------------------- container for Linux
 
-// containerEngine — podman или docker (FP_CONTAINER выбирает явно).
+// containerEngine returns podman or docker (FP_CONTAINER chooses explicitly).
 func containerEngine() string {
 	if e := os.Getenv("FP_CONTAINER"); e != "" {
 		return e
@@ -234,10 +234,10 @@ func containerEngine() string {
 	return ""
 }
 
-// nativeLinux — Linux-сборка прямо на этой машине (та же ОС и архитектура).
+// nativeLinux: a Linux build right on this machine (same OS and architecture).
 func nativeLinux(t Target) bool { return runtime.GOOS == "linux" && t.Arch == runtime.GOARCH }
 
-// containerFor — движок контейнеров для сборки Linux не на «своей» машине.
+// containerFor returns the container engine for a Linux build on a "foreign" machine.
 func (b *Build) containerFor(t Target) string {
 	if nativeLinux(t) {
 		return ""
@@ -245,7 +245,7 @@ func (b *Build) containerFor(t Target) string {
 	return containerEngine()
 }
 
-// containerImage — закреплённый образ Debian (по digest после --pin).
+// containerImage returns the pinned Debian image (by digest after --pin).
 func (b *Build) containerImage(engine string) (string, error) {
 	e, err := b.lock.must("linux-build-image")
 	if err != nil {
@@ -255,17 +255,17 @@ func (b *Build) containerImage(engine string) (string, error) {
 		return strings.SplitN(e.Version, ":", 2)[0] + "@" + e.SHA, nil
 	}
 	if !b.O.Pin {
-		return "", fail("образ %s не закреплён по digest. Выполните: ./build.sh --pin", e.Version)
+		return "", fail("image %s is not pinned by digest. Run: ./build.sh --pin", e.Version)
 	}
 	if err := run(cmdOpt{}, engine, "pull", e.Version); err != nil {
 		return "", err
 	}
 	d, err := output(cmdOpt{}, engine, "image", "inspect", "--format", "{{index .RepoDigests 0}}", e.Version)
 	if err != nil || !strings.Contains(d, "@sha256:") {
-		return "", fail("не удалось узнать digest образа %s", e.Version)
+		return "", fail("could not determine the digest of image %s", e.Version)
 	}
 	digest := d[strings.Index(d, "@")+1:]
 	b.lock.set("linux-build-image", 3, digest)
-	logf("Закреплено: образ %s@%s", e.Version, digest)
+	logf("Pinned: image %s@%s", e.Version, digest)
 	return strings.SplitN(e.Version, ":", 2)[0] + "@" + digest, nil
 }

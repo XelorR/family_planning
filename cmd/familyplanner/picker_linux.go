@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// На Linux системный диалог выбора папки — zenity (GNOME) или kdialog (KDE), если они есть.
-// Иначе путь вводится вручную.
+// On Linux the system folder picker is zenity (GNOME) or kdialog (KDE), if available.
+// Otherwise the path is typed in manually.
 func pickerAvailable() bool { return pickerCmd() != nil }
 
 func folderHint() string { return T("/home/…/Sync/Family") }
@@ -32,7 +32,7 @@ func pickFolder() (string, error) {
 	out, err := exec.Command(c[0], c[1:]...).Output()
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
-		return "", nil // «Отмена»
+		return "", nil // "Cancel"
 	}
 	if err != nil {
 		return "", err

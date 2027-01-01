@@ -1,103 +1,100 @@
-# Семейный планировщик
+# Family Planner
 
-Go + Gio: нативный интерфейс, рисуется видеокартой, без браузерного движка. Работает без сети.
+[Русская версия](README.ru.md)
 
-## Сборка
+A day planner for the whole family. Family members are columns, time runs down the
+screen: drag a frame across several columns to create one shared event, move and
+resize it, and print the day as a black-and-white A4 sheet for the fridge.
+
+Native UI built with Go + [Gio](https://gioui.org) (GPU-rendered, no browser engine).
+Works offline on Linux, Windows, macOS and Android. Data is plain JSON files in a
+folder you choose — sync it with Syncthing, or use the optional end-to-end encrypted
+real-time sync through your own server.
+
+## Features at a glance
+
+- **Day grid** — members in columns (or rows after “↔ Rotate”), 15-minute slots,
+  7:00–21:00 by default; the grid grows to fit events outside the range.
+- **One event, many people** — a frame across adjacent columns creates a single
+  event; non-adjacent members are drawn as linked parts of the same event.
+- **Direct manipulation** — drag the body to move, the top/bottom edge to change time,
+  the left/right edge to add or remove members. Overlaps for one person are
+  highlighted in amber.
+- **Phones** — swipe scrolls, long press starts a frame, tap selects, a second tap
+  renames. The title field stays above the on-screen keyboard.
+- **Undo/redo** for every change (Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y).
+- **Printing** — one A4 sheet, portrait or landscape, checkbox per event, footnotes
+  for labels that do not fit, “Blank template”, deterministic PDF.
+- **Sync** — Syncthing-friendly files (atomic writes, change polling) plus optional
+  real-time CRDT sync through `fpsync-server` (AES-256-GCM on the device, TLS 1.3,
+  the server only stores ciphertext).
+- **Languages** — English and Russian. “As in the system” follows the OS; any other
+  system language (Spanish, Vietnamese, …) falls back to English.
+
+Full description with all gestures, settings and file formats: **[docs/user-guide.md](docs/user-guide.md)**.
+
+## Build
+
 ```
 ./build.sh  (Linux, macOS)   |   build.cmd  (Windows)
-  --pin                 один раз: версии и sha256 → закоммитить tools.lock, go.mod, go.sum
-  (без параметров)      тесты + Android + текущая платформа (Linux/Windows x86-64, macOS arm64)
+  --pin                 once: versions and sha256 → commit tools.lock, go.mod, go.sum
+  (no options)          tests + Android + the current platform (Linux/Windows x86-64, macOS arm64)
   --only linux,windows,macos,android,server
   --arch x86-64,arm,ppc | all
-  --all                 все платформы и архитектуры; невозможное на этой машине — «ПРОПУСК»
+  --all                 all platforms and architectures; impossible here → "SKIPPED"
   --package deb,rpm,arch,flatpak,zip,winget,scoop,dmg,aab    --package-all
-  --play                .aab для Google Play        --fdroid   неподписанный APK для F-Droid
-  --dry-run             показать план
+  --play                .aab for Google Play        --fdroid   unsigned APK for F-Droid
+  --dry-run             show the plan
+  --install-server      build, install and start the sync server as a systemd service
+  --remove-server       stop and remove it (--purge also deletes its data)
 ```
-- Скрипты только ставят закреплённый Go в `.tools/` и запускают общий сборщик `tools/fpbuild` (Go). `build.sh` работает и с bash 3.2 macOS; `build.cmd` — на curl/tar/certutil, без PowerShell.
-- **Linux другой архитектуры** (arm64, ppc64le) и Linux с macOS/Windows — в контейнере podman/docker (Debian 12 multiarch, glibc ≥ 2.36). **macOS** — только на Mac с Xcode CLT; Intel и ARM собираются с любого Mac.
-- **deb, rpm, Arch** пишутся самим сборщиком (dpkg/rpmbuild/makepkg не нужны); зависимости берутся из ELF-файла программы. **flatpak** — через flatpak-builder. **winget/scoop** — манифесты с sha256; адрес выкладки — `FP_RELEASE_URL`.
-- **Ключи:** APK — `release.p12`, Play — `upload.p12` в `FP_SIGNING_DIR` (Linux по умолчанию прежний `~/.local/share/family-planner-signing`). **Сделайте резервную копию.**
-- Магазины: `packaging/play/README.md`, `packaging/fdroid/app.familyplanner.yml`, тексты — `fastlane/metadata/android/`.
 
-## Синхронизация в реальном времени (0.2)
-- Дополняет Syncthing. Сервер: `./build.sh --only server` → `fpsync-server`; при запуске печатает **код сервера**. На первом устройстве: «Настройки → Синхронизация → вставить код → Создать семью», на остальных — вставить **код семьи**.
-- Каждое поле события сливается отдельно (CRDT): одновременные правки разных полей не конфликтуют; при правке одного поля побеждает последняя.
-- Шифрование на устройстве (AES-256-GCM), канал TLS 1.3 с закреплённым отпечатком сертификата. Сервер хранит только шифротекст. Код семьи — секрет.
-- Android: появилось разрешение INTERNET (используется только для синхронизации).
+- The scripts only install the pinned Go into `.tools/` and run the shared builder
+  `tools/fpbuild` (Go). `build.sh` also works with macOS bash 3.2; `build.cmd` uses
+  curl/tar/certutil, no PowerShell.
+- **Linux on another architecture** (arm64, ppc64le) and Linux from macOS/Windows are
+  built in a podman/docker container (Debian 12 multiarch, glibc ≥ 2.36). **macOS** is
+  built only on a Mac with the Xcode CLT; both Intel and ARM from any Mac.
+- **deb, rpm, Arch** packages are written by the builder itself (no dpkg/rpmbuild/makepkg
+  needed); dependencies are read from the program's ELF. **flatpak** uses flatpak-builder.
+  **winget/scoop** manifests include sha256; the download location is `FP_RELEASE_URL`.
+- **Signing keys:** APK — `release.p12`, Play — `upload.p12` in `FP_SIGNING_DIR`
+  (Linux default `~/.local/share/family-planner-signing`). **Back them up.**
 
-## Что умеет (этап 2)
-- **Сетка дня.**
-  - Участники в колонках, время сверху вниз. Кнопка «↔ Повернуть» — время слева направо, участники в строках.
-  - Диапазон 7:00–21:00 с шагом 15 минут, меняется в «Настройках». События вне диапазона не теряются: сетка расширяется до целых часов.
-- **Рамка.** Протяните рамку по диагонали — получится одно событие сразу на время и на несколько соседних участников. Затем введите название: Enter сохраняет, Esc отменяет.
-- **Перенос и растягивание:**
-  - тело блока — перенос по времени и участникам;
-  - верхний и нижний край — время;
-  - левый и правый край части — участники.
-- **Событие на несоседних участников** — один объект. Оно рисуется связанными частями, и правка любой части меняет всё событие.
-- **Пересечения у одного участника** (с учётом дороги) подсвечиваются янтарным. Сохранение не блокируется.
-- **Участники.**
-  - Отметки над сеткой — кто сегодня участвует. Исключение участника скрывает его события, но не удаляет их.
-  - «Участники» — добавить, переименовать, архивировать.
-  - Порядок колонок меняется перетаскиванием заголовка и сохраняется для дня.
-- **Отмена и повтор:** Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y и кнопки.
-- **Прочее:** двойной щелчок или F2 — переименовать, Delete — удалить, PageUp / PageDown — соседний день.
-- **Телефон:** свайп прокручивает, долгое нажатие начинает рамку, тап выделяет событие, перетаскивание выделенного — перенос, повторный тап — переименовать.
-- **Данные.**
-  - Папка Syncthing; день — `days/ГГГГ-ММ-ДД.json`, участники — `people.json`, диапазон — `settings.json` (все со `schema`).
-  - Запись атомарная и в фоне.
-  - Изменения с другого устройства подхватываются примерно за 2 с.
-  - Повреждённый файл не перезаписывается: день открывается только для чтения.
+Details: [docs/building.md](docs/building.md).
 
-## Исправления 0.1.1
-- **Окно занимает всё пространство.**
-  - Колонки участников делят ширину поровну.
-  - Ось времени растягивается на всю высоту (в повёрнутом виде — на всю ширину), если день помещается целиком.
-  - Панели «Настройки» и «Участники» стоят по центру окна.
-- **Телефон:** все участники видны сразу. Колонка не уже 44 dp; прокрутка вбок появляется, только если участников так много, что колонки стали бы уже.
-- **Формат времени:** по умолчанию 12 часов с AM/PM («3 PM»). 24 часа включаются в «Настройках». Настройка общая для семьи (`settings.json`) и действует на экран, сноски и печать.
-- **Значок:** календарь с четырьмя фигурками.
-  - Android: адаптивный значок, круглый и тематический (Android 13+).
-  - Windows: значок встроен в .exe.
-  - Linux: значки и ярлык в архиве. `./install-desktop.sh` добавляет программу в меню без sudo, `./install-desktop.sh --remove` убирает ярлык.
-  - Исходник значка: `assets/icon/make_icons.py`.
-- **Кириллица на Linux:** в «Настройках → О программе» показана диагностика клавиатуры: Wayland или X11, окружение, запущенный метод ввода (fcitx5, IBus).
+## Real-time sync server
 
-## Печать и PDF (этап 3)
-- **Кнопка «Печать»** (или Ctrl+P) открывает предпросмотр листа. В предпросмотре показаны те же линии и строки, что попадут в PDF.
-- **Лист.**
-  - Всегда ровно один лист A4.
-  - Портрет: участники в колонках. Альбом: участники в строках.
-  - Только чёрные линии и текст на белом. В заголовке — день недели и дата.
-  - У каждого события есть клетка для галочки. Внизу — место для заметок.
-  - Сетка делится поровну между отмеченными участниками. Отсутствующие и их события на лист не попадают.
-- **Длинные подписи не обрезаются.**
-  - Если подпись не помещается, в блоке ставится номер, а полный текст уходит в сноску: время, название, участники, «кто кому помогает», дорога и заметка.
-  - В узких высоких блоках подпись поворачивается.
-  - Если на листе не хватает места даже для сносок, внизу прямо написано, сколько сносок не поместилось.
-- **«Пустой шаблон»** — сетка с выбранными участниками без событий.
-- **«Сохранить PDF».**
-  - Linux: папка «Загрузки» (по `user-dirs.dirs`).
-  - Windows: «Загрузки».
-  - Android: `Download` (если есть доступ к файлам), иначе папка приложения `Android/data/app.familyplanner/files/Documents`.
-- **«Печать…».**
-  - Linux и Windows: лист открывается в программе просмотра PDF, печать — оттуда, с масштабом 100 %.
-  - Android: системный диалог печати (PrintManager), где есть и «Сохранить как PDF».
-- **PDF.**
-  - Внутри — подмножество шрифта DejaVu Sans (`internal/fonts`, лицензия в `LICENSE-DejaVu.txt`) и векторные значки.
-  - Файл детерминирован: из одинаковых данных на любой платформе получается одинаковый PDF.
-  - Образцы для проверки: `FP_PDF_OUT=/tmp/pdf go test ./internal/pdf`.
-- **Значки событий** — 12 контурных значков (`internal/icons`): одинаковые на экране, в предпросмотре и в PDF.
+```
+./build.sh --install-server                       # LAN: uses this machine's IP
+./build.sh --install-server --server-url https://planner.example.org:8443
+./build.sh --remove-server                        # keeps data; --purge deletes it
+```
 
-Не сделано на этом этапе:
-- пресеты состава («Вся семья», «Отпуск вдвоём»);
-- форма правки полей «значок», «дорога», «кто кому помогает» и «заметка»: в модели, на экране, на листе и в PDF они есть, но задать их можно пока только в JSON-файле дня;
-- автопрокрутка у края при перетаскивании.
+The script builds `fpsync-server`, installs it as the `fpsync-server` systemd service,
+starts it and prints the **server code** plus connection steps. On the first device:
+*Settings → Real-time sync → paste the server code → Create family*; on the others, paste
+the **family code** → *Connect*. Everything else — running by hand, reverse proxies,
+firewalls, backups: **[docs/sync-server.md](docs/sync-server.md)**.
+
+## Publishing
+
+Step-by-step guides for store releases and updates:
+
+- [F-Droid](docs/publishing/fdroid.md)
+- [Google Play](docs/publishing/google-play.md)
+- [Flathub](docs/publishing/flathub.md)
+- [Release checklist](docs/publishing/README.md)
 
 ## Syncthing
-Временные файлы записи — `~fp-*.tmp`. Добавьте в `.stignore`: `(?d)~fp-*.tmp`.
 
-## Лицензия
-GNU General Public License v3.0 (`GPL-3.0-only`), полный текст — `LICENSE`.
-Встроенный шрифт DejaVu Sans — под своей свободной лицензией: `internal/fonts/LICENSE-DejaVu.txt`.
+Atomic-write temp files are named `~fp-*.tmp`. Add to `.stignore`: `(?d)~fp-*.tmp`.
+
+## Privacy
+
+No analytics, no ads, no data collection: [PRIVACY.md](PRIVACY.md).
+
+## License
+
+GNU General Public License v3.0 (`GPL-3.0-only`), full text in `LICENSE`.
+The embedded DejaVu Sans font has its own free license: `internal/fonts/LICENSE-DejaVu.txt`.

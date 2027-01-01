@@ -12,9 +12,9 @@ func pickerAvailable() bool { return true }
 
 func folderHint() string { return T("/Users/…/Sync/Family") }
 
-// Стандартный диалог macOS через AppleScript. Заголовок передаётся аргументом
-// (argv), а не вставляется в текст скрипта — кавычки в переводе ничего не сломают,
-// и UTF-8 доходит без искажений (в отличие от system attribute).
+// The standard macOS dialog via AppleScript. The title is passed as an argument
+// (argv) rather than spliced into the script text, so quotes in a translation break nothing
+// and UTF-8 arrives intact (unlike system attribute).
 func pickFolder() (string, error) {
 	cmd := exec.Command("osascript",
 		"-e", "on run argv",
@@ -24,7 +24,7 @@ func pickFolder() (string, error) {
 	out, err := cmd.Output()
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
-		return "", nil // «Отменить»
+		return "", nil // "Cancel"
 	}
 	if err != nil {
 		return "", errors.New(T("could not open the folder dialog — enter the path manually"))

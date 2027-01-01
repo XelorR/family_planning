@@ -27,11 +27,11 @@ import (
 	"familyplanner/internal/store"
 )
 
-// ---------------------------------------------------------------- печать: состояние
+// ---------------------------------------------------------------- printing: state
 
 const printTypeface = "FP Print"
 
-// printState — панель «Печать»: ориентация, пустой шаблон, фоновые сохранение и печать.
+// printState is the Print panel: orientation, blank template, background save and print.
 type printState struct {
 	btnPortrait, btnLandscape, btnBlank, btnSave, btnPrint, btnClose widget.Clickable
 	blank                                                            bool
@@ -41,14 +41,14 @@ type printState struct {
 
 	mu     sync.Mutex
 	busy   bool
-	result string // сообщение по завершении фоновой операции
+	result string // message when a background operation finishes
 	isErr  bool
 	status string
 	bad    bool
 }
 
-// previewShaper — отдельный шейпер со шрифтом листа. Создаётся при первом открытии
-// панели, чтобы не замедлять холодный старт.
+// previewShaper is a separate shaper with the sheet font. It is created when the panel
+// is first opened so it does not slow down cold start.
 func (ps *printState) previewShaper() *text.Shaper {
 	ps.shaperOnce.Do(func() {
 		var faces []font.FontFace
@@ -88,7 +88,7 @@ func (a *appUI) pdfName() string {
 	return fmt.Sprintf("%s %s (%s).pdf", kind, a.pl.Day.Date, o.Orientation)
 }
 
-// runPrintJob строит PDF в фоне: интерфейс не ждёт записи файла.
+// runPrintJob builds the PDF in the background: the UI does not wait for the file write.
 func (a *appUI) runPrintJob(toPrinter bool) {
 	ps := &a.prn
 	ps.mu.Lock()
@@ -142,7 +142,7 @@ func printCacheDir() string {
 	return filepath.Join(dir, "family-planner", "print")
 }
 
-// savePDF кладёт файл в «Загрузки» (или запасную папку платформы) атомарно.
+// savePDF puts the file into Downloads (or the platform fallback folder) atomically.
 func savePDF(name string, b []byte) (string, error) {
 	if p, ok, err := platformSave(name, b); ok {
 		return p, err
@@ -170,7 +170,7 @@ func savePDF(name string, b []byte) (string, error) {
 	return "", lastErr
 }
 
-// ---------------------------------------------------------------- панель
+// ---------------------------------------------------------------- panel
 
 func (a *appUI) printPanel(gtx layout.Context) layout.Dimensions {
 	ps := &a.prn
@@ -268,9 +268,9 @@ func (a *appUI) printPanel(gtx layout.Context) layout.Dimensions {
 	})
 }
 
-// ---------------------------------------------------------------- предпросмотр
+// ---------------------------------------------------------------- preview
 
-// drawPreview рисует лист теми же примитивами, что уходят в PDF, вписав его в область.
+// drawPreview draws the sheet with the same primitives that go into the PDF, fitted to the area.
 func (a *appUI) drawPreview(gtx layout.Context, p sheet.Page) layout.Dimensions {
 	size := gtx.Constraints.Max
 	fillRect(gtx.Ops, image.Rectangle{Max: size}, colLineSoft)
@@ -278,11 +278,11 @@ func (a *appUI) drawPreview(gtx layout.Context, p sheet.Page) layout.Dimensions 
 		return layout.Dimensions{Size: size}
 	}
 	margin := float64(gtx.Dp(8))
-	k := math.Min((float64(size.X)-2*margin)/p.W, (float64(size.Y)-2*margin)/p.H) // пикселей на пункт
+	k := math.Min((float64(size.X)-2*margin)/p.W, (float64(size.Y)-2*margin)/p.H) // pixels per point
 	ox := (float64(size.X) - p.W*k) / 2
 	oy := (float64(size.Y) - p.H*k) / 2
 	pg := image.Rect(int(ox), int(oy), int(ox+p.W*k), int(oy+p.H*k))
-	fillRect(gtx.Ops, pg.Add(image.Pt(gtx.Dp(2), gtx.Dp(2))), colLine) // тень
+	fillRect(gtx.Ops, pg.Add(image.Pt(gtx.Dp(2), gtx.Dp(2))), colLine) // shadow
 	fillRect(gtx.Ops, pg, colWhite)
 	defer clip.Rect(pg).Push(gtx.Ops).Pop()
 
@@ -342,7 +342,7 @@ func (a *appUI) drawPreview(gtx layout.Context, p sheet.Page) layout.Dimensions 
 		case sheet.KText:
 			px := it.Size * k
 			if px < 2 {
-				continue // слишком мелко, чтобы различить; в PDF текст будет
+				continue // too small to read; the text will be in the PDF
 			}
 			f := font.Font{Typeface: printTypeface}
 			if it.Bold {
@@ -367,7 +367,7 @@ func (a *appUI) drawPreview(gtx layout.Context, p sheet.Page) layout.Dimensions 
 	return layout.Dimensions{Size: size}
 }
 
-// dashes делит отрезок на штрихи по шаблону (как в PDF); без шаблона — сам отрезок.
+// dashes splits a segment into dashes by pattern (as in PDF); without a pattern it is the segment itself.
 func dashes(x0, y0, x1, y1 float64, pattern []float64) [][4]float64 {
 	if len(pattern) == 0 {
 		return [][4]float64{{x0, y0, x1, y1}}

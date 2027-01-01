@@ -25,9 +25,9 @@ import (
 	"familyplanner/internal/store"
 )
 
-// ---------------------------------------------------------------- без сети
+// ---------------------------------------------------------------- without network
 
-// offline — движок без сетевых горутин: правки передаются вручную.
+// offline is an engine without network goroutines: edits are passed by hand.
 func offline(t *testing.T, key []byte, root string) *Engine {
 	t.Helper()
 	k, err := derive(key)
@@ -43,7 +43,7 @@ func offline(t *testing.T, key []byte, root string) *Engine {
 	return e
 }
 
-// deliver переносит очередь from на to (как сервер).
+// deliver moves the queue of from to to (like the server does).
 func deliver(t *testing.T, from, to *Engine) {
 	t.Helper()
 	from.mu.Lock()
@@ -72,12 +72,12 @@ func dayJSON(t *testing.T, d model.Day) []byte {
 
 func sample() model.Day {
 	d := model.NewDay("2027-01-10", model.DefaultFamily())
-	d.Events = []model.Event{{ID: "e1", Title: "Школа", Start: 480, End: 780, People: []model.PersonID{"son"}}}
+	d.Events = []model.Event{{ID: "e1", Title: "School", Start: 480, End: 780, People: []model.PersonID{"son"}}}
 	return d
 }
 
-// Одновременные правки разных полей одного события на двух устройствах сохраняются обе;
-// правка на одном устройстве не откатывает чужую, ещё не показанную (трёхстороннее сравнение).
+// Concurrent edits of different fields of one event on two devices are both kept;
+// an edit on one device does not roll back another one not yet shown (three-way comparison).
 func TestConcurrentFieldEditsMerge(t *testing.T) {
 	key := Code{}.WithNewFamily().Key
 	a, b := offline(t, key, ""), offline(t, key, "")
@@ -87,15 +87,15 @@ func TestConcurrentFieldEditsMerge(t *testing.T) {
 	deliver(t, a, b)
 	m, ok := b.Materialize(rel)
 	if !ok {
-		t.Fatal("B не увидел день")
+		t.Fatal("B did not see the day")
 	}
 	b.Accept(rel, m)
 
 	da := sample()
-	da.Events[0].Title = "Школа №5" // A меняет название
+	da.Events[0].Title = "School No. 5" // A changes the title
 	a.Commit(rel, d0, dayJSON(t, da))
 	db := sample()
-	db.Events[0].End = 840 // B меняет конец — не зная о правке A
+	db.Events[0].End = 840 // B changes the end without knowing about A's edit
 	b.Commit(rel, d0, dayJSON(t, db))
 
 	deliver(t, a, b)
@@ -103,15 +103,15 @@ func TestConcurrentFieldEditsMerge(t *testing.T) {
 	for name, e := range map[string]*Engine{"A": a, "B": b} {
 		m, ok := e.Materialize(rel)
 		if !ok {
-			t.Fatalf("%s: нечего показывать", name)
+			t.Fatalf("%s: nothing to show", name)
 		}
 		var got model.Day
 		json.Unmarshal(m, &got)
-		if got.Events[0].Title != "Школа №5" || got.Events[0].End != 840 {
+		if got.Events[0].Title != "School No. 5" || got.Events[0].End != 840 {
 			t.Fatalf("%s: %+v", name, got.Events[0])
 		}
 	}
-	// B показывает слитое, затем правит ещё раз — правка A остаётся
+	// B shows the merged result, then edits again; A's edit remains
 	m, _ = b.Materialize(rel)
 	b.Accept(rel, m)
 	var cur model.Day
@@ -122,13 +122,13 @@ func TestConcurrentFieldEditsMerge(t *testing.T) {
 	m, _ = a.Materialize(rel)
 	var got model.Day
 	json.Unmarshal(m, &got)
-	if got.Events[0].Title != "Школа №5" || got.Events[0].Start != 490 || got.Events[0].End != 840 {
+	if got.Events[0].Title != "School No. 5" || got.Events[0].Start != 490 || got.Events[0].End != 840 {
 		t.Fatalf("%+v", got.Events[0])
 	}
 }
 
-// Удаление события на одном устройстве и перенос его же на другом: удаление побеждает,
-// старый файл не «воскрешает» событие при первом подключении.
+// Deleting an event on one device and moving it on another: the deletion wins,
+// and an old file does not "resurrect" the event on first connect.
 func TestDeleteWinsAndStaleFileDoesNotResurrect(t *testing.T) {
 	key := Code{}.WithNewFamily().Key
 	a := offline(t, key, "")
@@ -139,30 +139,30 @@ func TestDeleteWinsAndStaleFileDoesNotResurrect(t *testing.T) {
 	empty.Events = []model.Event{}
 	a.Commit(rel, d0, dayJSON(t, empty))
 
-	// C подключается впервые со старой копией файла (Syncthing привёз неделю назад)
+	// C connects for the first time with an old copy of the file (delivered by Syncthing a week ago)
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, "days"), 0o755)
 	os.WriteFile(filepath.Join(root, "days", "2027-01-10.json"), d0, 0o644)
 	c := offline(t, key, root)
 	deliver(t, a, c)
-	m, ok := c.Materialize(rel) // сначала сравнивает с диском — старое не загружает
+	m, ok := c.Materialize(rel) // compares with disk first, does not load the old copy
 	if !ok {
-		t.Fatal("C должен показать слитое")
+		t.Fatal("C must show the merged result")
 	}
 	var got model.Day
 	json.Unmarshal(m, &got)
 	if len(got.Events) != 0 {
-		t.Fatalf("удалённое воскресло: %+v", got.Events)
+		t.Fatalf("a deleted event was resurrected: %+v", got.Events)
 	}
 	c.mu.Lock()
 	n := len(c.m.Outbox)
 	c.mu.Unlock()
 	if n != 0 {
-		t.Fatalf("C отправляет %d правок из старой копии", n)
+		t.Fatalf("C sends %d edits from an old copy", n)
 	}
 }
 
-// Своё, чего нет у других (день, созданный до подключения), уходит на сервер, а не затирается.
+// Local data others lack (a day created before connecting) is sent to the server, not overwritten.
 func TestLocalOnlyContentUploadedOnJoin(t *testing.T) {
 	key := Code{}.WithNewFamily().Key
 	root := t.TempDir()
@@ -175,7 +175,7 @@ func TestLocalOnlyContentUploadedOnJoin(t *testing.T) {
 	other := offline(t, key, "")
 	deliver(t, c, other)
 	m, ok := other.Materialize("days/2027-02-01.json")
-	if !ok || !strings.Contains(string(m), "Школа") {
+	if !ok || !strings.Contains(string(m), "School") {
 		t.Fatalf("%v %s", ok, m)
 	}
 }
@@ -191,11 +191,11 @@ func TestStatePersists(t *testing.T) {
 		t.Fatal(err)
 	}
 	if b.m.Node != a.m.Node || len(b.m.Outbox) != len(a.m.Outbox) || len(b.docs[rel].Regs) == 0 || !b.docs[rel].HasBase {
-		t.Fatalf("состояние не восстановилось: %+v", b.m)
+		t.Fatalf("state was not restored: %+v", b.m)
 	}
 }
 
-// ---------------------------------------------------------------- с сервером по TLS
+// ---------------------------------------------------------------- with a server over TLS
 
 func tlsServer(t *testing.T, token string) (*httptest.Server, string) {
 	t.Helper()
@@ -259,7 +259,7 @@ func waitFor(t *testing.T, what string, devs []*device, cond func() bool) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatalf("не дождались: %s", what)
+	t.Fatalf("timed out waiting for: %s", what)
 }
 
 func TestEndToEndOverTLS(t *testing.T) {
@@ -267,26 +267,26 @@ func TestEndToEndOverTLS(t *testing.T) {
 	code := Code{URL: hs.URL, Pin: pin, Token: "secret-token"}.WithNewFamily()
 	a, b := newDevice(t, code), newDevice(t, code)
 	devs := []*device{a, b}
-	waitFor(t, "оба онлайн", devs, func() bool {
+	waitFor(t, "both online", devs, func() bool {
 		return a.e.Status().State == StateOnline && b.e.Status().State == StateOnline
 	})
 
 	a.mu.Lock()
-	id, err := a.p.CreateEvent("Каток", 600, 720, []model.PersonID{"papa", "son"})
+	id, err := a.p.CreateEvent("Skating", 600, 720, []model.PersonID{"papa", "son"})
 	a.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "событие на B", devs, func() bool {
+	waitFor(t, "event on B", devs, func() bool {
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		return b.p.Day.EventIndex(id) >= 0
 	})
 
-	// одновременно: A переименовывает, B двигает
+	// concurrently: A renames, B moves
 	a.mu.Lock()
 	ev := a.p.Day.Events[a.p.Day.EventIndex(id)].Clone()
-	ev.Title = "Каток в парке"
+	ev.Title = "Skating in the park"
 	a.p.UpdateEvent(ev)
 	a.mu.Unlock()
 	b.mu.Lock()
@@ -298,24 +298,24 @@ func TestEndToEndOverTLS(t *testing.T) {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		i := d.p.Day.EventIndex(id)
-		return i >= 0 && d.p.Day.Events[i].Title == "Каток в парке" && d.p.Day.Events[i].Start == 660
+		return i >= 0 && d.p.Day.Events[i].Title == "Skating in the park" && d.p.Day.Events[i].Start == 660
 	}
-	waitFor(t, "обе правки на обоих", devs, func() bool { return check(a) && check(b) })
+	waitFor(t, "both edits on both devices", devs, func() bool { return check(a) && check(b) })
 
-	// участники и настройки тоже
+	// members and settings too
 	a.mu.Lock()
-	a.p.RenamePerson("son", "Костя")
+	a.p.RenamePerson("son", "Kostya")
 	a.mu.Unlock()
-	waitFor(t, "имя на B", devs, func() bool {
+	waitFor(t, "name on B", devs, func() bool {
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		return b.p.Family.Name("son") == "Костя"
+		return b.p.Family.Name("son") == "Kostya"
 	})
 
-	// файлы на диске совпадают байт в байт
+	// files on disk are byte-for-byte identical
 	a.p.Flush()
 	b.p.Flush()
-	waitFor(t, "файлы совпали", devs, func() bool {
+	waitFor(t, "files match", devs, func() bool {
 		a.p.Flush()
 		b.p.Flush()
 		fa, _ := os.ReadFile(filepath.Join(a.root, "days", "2027-01-10.json"))
@@ -323,13 +323,13 @@ func TestEndToEndOverTLS(t *testing.T) {
 		return len(fa) > 0 && string(fa) == string(fb)
 	})
 
-	// третье устройство подключается позже и получает всё
+	// a third device connects later and receives everything
 	c := newDevice(t, code)
-	waitFor(t, "C догнал", append(devs, c), func() bool {
+	waitFor(t, "C caught up", append(devs, c), func() bool {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		i := c.p.Day.EventIndex(id)
-		return i >= 0 && c.p.Day.Events[i].Title == "Каток в парке" && c.p.Family.Name("son") == "Костя"
+		return i >= 0 && c.p.Day.Events[i].Title == "Skating in the park" && c.p.Family.Name("son") == "Kostya"
 	})
 }
 
@@ -337,26 +337,26 @@ func TestWrongPinAndToken(t *testing.T) {
 	hs, pin := tlsServer(t, "secret-token")
 	bad := Code{URL: hs.URL, Pin: b64(make([]byte, 32)), Token: "secret-token"}.WithNewFamily()
 	d := newDevice(t, bad)
-	waitFor(t, "ошибка отпечатка", []*device{d}, func() bool { return d.e.Status().Err == ErrPin.Error() })
+	waitFor(t, "fingerprint error", []*device{d}, func() bool { return d.e.Status().Err == ErrPin.Error() })
 
 	wrongTok := Code{URL: hs.URL, Pin: pin, Token: "nope"}.WithNewFamily()
 	d2 := newDevice(t, wrongTok)
-	waitFor(t, "ошибка токена", []*device{d2}, func() bool { return d2.e.Status().Err == ErrToken.Error() })
+	waitFor(t, "token error", []*device{d2}, func() bool { return d2.e.Status().Err == ErrToken.Error() })
 }
 
-// Сервер без ключа семьи не может ни прочитать, ни подделать данные, а чужой допуск
-// к пространству отклоняется.
+// A server without the family key can neither read nor forge data, and another family's
+// access to the space is rejected.
 func TestServerSeesOnlyCiphertext(t *testing.T) {
 	hs, pin := tlsServer(t, "tok")
 	code := Code{URL: hs.URL, Pin: pin, Token: "tok"}.WithNewFamily()
 	a := newDevice(t, code)
-	waitFor(t, "онлайн", []*device{a}, func() bool { return a.e.Status().State == StateOnline })
+	waitFor(t, "online", []*device{a}, func() bool { return a.e.Status().State == StateOnline })
 	a.mu.Lock()
-	a.p.CreateEvent("СекретноеСобытие", 600, 660, []model.PersonID{"papa"})
+	a.p.CreateEvent("SecretEvent", 600, 660, []model.PersonID{"papa"})
 	a.mu.Unlock()
-	waitFor(t, "отправлено", []*device{a}, func() bool { return a.e.Status().Pending == 0 })
+	waitFor(t, "sent", []*device{a}, func() bool { return a.e.Status().Pending == 0 })
 
-	// тот же space, другой допуск
+	// same space, different access
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, hs.URL+"/v1/s/"+a.e.Space()+"/stream", nil)
 	req.Header.Set("Authorization", "Bearer tok")
 	req.Header.Set("X-FP-Space-Key", "guess")
@@ -366,6 +366,6 @@ func TestServerSeesOnlyCiphertext(t *testing.T) {
 	}
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("чужой допуск: %d", resp.StatusCode)
+		t.Fatalf("foreign access: %d", resp.StatusCode)
 	}
 }

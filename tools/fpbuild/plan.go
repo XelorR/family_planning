@@ -6,18 +6,18 @@ import (
 	"strings"
 )
 
-// Платформы и архитектуры.
+// Platforms and architectures.
 const (
 	Linux   = "linux"
 	Windows = "windows"
 	MacOS   = "macos"
 	Android = "android"
-	Server  = "server" // fpsync-server: сервер синхронизации (Linux, чистый Go)
+	Server  = "server" // fpsync-server: the sync server (Linux, pure Go)
 )
 
 var allPlatforms = []string{Linux, Windows, MacOS, Android, Server}
 
-// Архитектуры, которые бывают у платформы (Android — одна «универсальная» сборка со всеми ABI).
+// Architectures a platform can have (Android is one "universal" build with all ABIs).
 var platformArchs = map[string][]string{
 	Linux:   {"amd64", "arm64", "ppc64le"},
 	Windows: {"amd64", "arm64"},
@@ -26,16 +26,16 @@ var platformArchs = map[string][]string{
 	Server:  {"amd64", "arm64"},
 }
 
-// Архитектура по умолчанию: самые вероятные машины сейчас.
+// Default architecture: the most likely machines today.
 var defaultArch = map[string]string{Linux: "amd64", Windows: "amd64", MacOS: "arm64", Android: "all", Server: "amd64"}
 
-// Короткие имена архитектур в именах файлов.
+// Short architecture names used in file names.
 var archLabel = map[string]string{"amd64": "x64", "arm64": "arm64", "ppc64le": "ppc64le", "all": ""}
 
-// Форматы пакетов и платформа, к которой они относятся.
+// Package formats and the platform they belong to.
 var formatPlatform = map[string]string{
 	"deb": Linux, "rpm": Linux, "arch": Linux, "flatpak": Linux,
-	"zip":    "", // и Windows, и macOS
+	"zip":    "", // both Windows and macOS
 	"winget": Windows, "scoop": Windows,
 	"dmg": MacOS,
 	"aab": Android,
@@ -43,10 +43,10 @@ var formatPlatform = map[string]string{
 
 var allFormats = []string{"deb", "rpm", "arch", "flatpak", "zip", "winget", "scoop", "dmg", "aab"}
 
-// Target — одна сборка.
+// Target is a single build.
 type Target struct {
 	OS, Arch string
-	Explicit bool // указана явно (--only/--arch/--package): невозможность собрать — ошибка, а не пропуск
+	Explicit bool // requested explicitly (--only/--arch/--package): inability to build is an error, not a skip
 }
 
 func (t Target) String() string {
@@ -56,7 +56,7 @@ func (t Target) String() string {
 	return t.OS + "-" + t.Arch
 }
 
-// Pkg — один пакет из готовой сборки.
+// Pkg is a single package from a finished build.
 type Pkg struct {
 	Format string
 	T      Target
@@ -64,11 +64,11 @@ type Pkg struct {
 
 func (p Pkg) String() string { return p.Format + ":" + p.T.String() }
 
-// Options — разобранная командная строка.
+// Options is the parsed command line.
 type Options struct {
 	Only           []string
 	All            bool
-	Archs          []string // пусто — по умолчанию для каждой платформы
+	Archs          []string // empty means the default for each platform
 	Formats        []string
 	PackageAll     bool
 	Pin            bool
@@ -80,7 +80,7 @@ type Options struct {
 	Help           bool
 }
 
-// normArch приводит имя архитектуры к имени Go.
+// normArch converts an architecture name to the Go name.
 func normArch(s string) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "x86-64", "x86_64", "amd64", "x64", "intel":
@@ -119,7 +119,7 @@ func splitList(s string) []string {
 	return out
 }
 
-// parseArgs разбирает параметры. Значения можно писать и «--x y», и «--x=y».
+// parseArgs parses the parameters. Values can be written as "--x y" or "--x=y".
 func parseArgs(args []string) (Options, error) {
 	o := Options{Tests: true}
 	value := func(i *int, name string) (string, error) {
@@ -128,7 +128,7 @@ func parseArgs(args []string) (Options, error) {
 			return a[j+1:], nil
 		}
 		if *i+1 >= len(args) || strings.HasPrefix(args[*i+1], "--") {
-			return "", fmt.Errorf("%s: нужно значение", name)
+			return "", fmt.Errorf("%s: value required", name)
 		}
 		*i++
 		return args[*i], nil
@@ -148,7 +148,7 @@ func parseArgs(args []string) (Options, error) {
 			for _, p := range splitList(v) {
 				n, ok := normPlatform(p)
 				if !ok {
-					return o, fmt.Errorf("--only: неизвестная платформа «%s» (linux, windows, macos, android, server)", p)
+					return o, fmt.Errorf("--only: unknown platform %q (linux, windows, macos, android, server)", p)
 				}
 				o.Only = append(o.Only, n)
 			}
@@ -160,7 +160,7 @@ func parseArgs(args []string) (Options, error) {
 			for _, p := range splitList(v) {
 				n, ok := normArch(p)
 				if !ok {
-					return o, fmt.Errorf("--arch: неизвестная архитектура «%s» (x86-64, arm, ppc, all)", p)
+					return o, fmt.Errorf("--arch: unknown architecture %q (x86-64, arm, ppc, all)", p)
 				}
 				o.Archs = append(o.Archs, n)
 			}
@@ -176,7 +176,7 @@ func parseArgs(args []string) (Options, error) {
 					continue
 				}
 				if _, ok := formatPlatform[p]; !ok {
-					return o, fmt.Errorf("--package: неизвестный формат «%s» (%s)", p, strings.Join(allFormats, ", "))
+					return o, fmt.Errorf("--package: unknown format %q (%s)", p, strings.Join(allFormats, ", "))
 				}
 				o.Formats = append(o.Formats, p)
 			}
@@ -201,16 +201,16 @@ func parseArgs(args []string) (Options, error) {
 		case "-h", "--help":
 			o.Help = true
 		default:
-			return o, fmt.Errorf("неизвестный параметр: %s", a)
+			return o, fmt.Errorf("unknown parameter: %s", a)
 		}
 	}
 	if o.FDroid && (len(o.Only) > 1 || len(o.Only) == 1 && o.Only[0] != Android || o.All) {
-		return o, fmt.Errorf("--fdroid собирает только Android: не сочетается с --all и другими платформами")
+		return o, fmt.Errorf("--fdroid builds Android only: it cannot be combined with --all or other platforms")
 	}
 	return o, nil
 }
 
-// hostPlatform — платформа машины сборки.
+// hostPlatform is the platform of the build machine.
 func hostPlatform() string {
 	switch runtime.GOOS {
 	case "darwin":
@@ -221,11 +221,11 @@ func hostPlatform() string {
 	return Linux
 }
 
-// Plan — что собирать и упаковывать.
+// Plan is what to build and package.
 type Plan struct {
 	Targets []Target
 	Pkgs    []Pkg
-	Notes   []string // что проигнорировано (например, ppc для Windows)
+	Notes   []string // what was ignored (e.g. ppc for Windows)
 }
 
 func has(list []string, s string) bool {
@@ -237,9 +237,9 @@ func has(list []string, s string) bool {
 	return false
 }
 
-// makePlan: по умолчанию — Android и текущая платформа в архитектуре по умолчанию;
-// --all — все платформы и все архитектуры; --only и --arch сужают; формат пакета
-// добавляет свою платформу.
+// makePlan: by default, Android and the current platform in the default architecture;
+// --all means all platforms and all architectures; --only and --arch narrow it down; a package
+// format adds its own platform.
 func makePlan(o Options, host string) Plan {
 	var p Plan
 	platforms := []string{host, Android}
@@ -260,7 +260,7 @@ func makePlan(o Options, host string) Plan {
 	if o.PackageAll {
 		formats = allFormats
 	}
-	// Формат, для которого нет платформы, добавляет её (если --only не ограничил).
+	// A format without its platform adds that platform (unless --only restricts it).
 	if len(o.Only) == 0 && !o.FDroid {
 		for _, f := range formats {
 			if fp := formatPlatform[f]; fp != "" && !has(platforms, fp) && !o.PackageAll {
@@ -269,7 +269,7 @@ func makePlan(o Options, host string) Plan {
 			}
 		}
 	}
-	// порядок: linux, windows, macos, android
+	// order: linux, windows, macos, android
 	var ordered []string
 	for _, x := range allPlatforms {
 		if has(platforms, x) {
@@ -288,14 +288,14 @@ func makePlan(o Options, host string) Plan {
 				if has(platformArchs[plat], a) {
 					archs = append(archs, a)
 				} else {
-					p.Notes = append(p.Notes, fmt.Sprintf("%s: архитектуры %s нет — пропущено", plat, a))
+					p.Notes = append(p.Notes, fmt.Sprintf("%s: architecture %s does not exist; skipped", plat, a))
 				}
 			}
 		default:
 			archs = []string{defaultArch[plat]}
 		}
 		for _, a := range archs {
-			// В режиме --all то, что эта машина собрать не может, пропускается без ошибки.
+			// In --all mode, whatever this machine cannot build is skipped without an error.
 			ex := !o.All || explicitPlat[plat]
 			p.Targets = append(p.Targets, Target{OS: plat, Arch: a, Explicit: ex})
 		}

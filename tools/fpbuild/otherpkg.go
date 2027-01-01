@@ -18,11 +18,11 @@ var scoopArch = map[string]string{"amd64": "64bit", "arm64": "arm64"}
 
 const wingetID = "FamilyPlanner.FamilyPlanner"
 
-// pkgWinZip — переносимая версия: один FamilyPlanner.exe в zip (из него же ставят winget и scoop).
+// pkgWinZip is the portable version: a single FamilyPlanner.exe in a zip (winget and scoop install from it).
 func (b *Build) pkgWinZip(t Target) (string, error) {
 	exePath := b.out[t.String()]
 	if exePath == "" {
-		return "", fail("нет сборки %s", t)
+		return "", fail("no build for %s", t)
 	}
 	out := filepath.Join(b.Dist, b.distName(t, ".zip"))
 	f, err := os.Create(out)
@@ -52,11 +52,11 @@ func (b *Build) releaseURL() string {
 	if u := strings.TrimRight(os.Getenv("FP_RELEASE_URL"), "/"); u != "" {
 		return u
 	}
-	warnf("FP_RELEASE_URL не задан: в манифестах адрес-заглушка %s/releases/download/v%s — замените перед публикацией", homepage, b.Version)
+	warnf("FP_RELEASE_URL is not set: the manifests use the placeholder %s/releases/download/v%s; replace it before publishing", homepage, b.Version)
 	return homepage + "/releases/download/v" + b.Version
 }
 
-// winZips — zip всех собранных архитектур Windows этой версии (для общего манифеста).
+// winZips returns the zips of all built Windows architectures of this version (for the shared manifest).
 func (b *Build) winZips(t Target) (map[string]string, error) {
 	if _, err := os.Stat(filepath.Join(b.Dist, b.distName(t, ".zip"))); err != nil {
 		if _, err := b.pkgWinZip(t); err != nil {
@@ -148,18 +148,18 @@ func sortedKeys(m map[string]string) []string {
 
 // ================================================================ macOS: zip, dmg
 
-// Результат сборки macOS уже zip (ditto) — формат «zip» его и возвращает.
+// The macOS build result is already a zip (ditto); the "zip" format returns it.
 func (b *Build) pkgMacZip(t Target) (string, error) {
 	out := filepath.Join(b.Dist, b.distName(t, ".zip"))
 	if !exists(out) {
-		return "", fail("нет %s", filepath.Base(out))
+		return "", fail("missing %s", filepath.Base(out))
 	}
 	return out, nil
 }
 
 func (b *Build) pkgDMG(t Target) (string, error) {
 	if runtime.GOOS != "darwin" {
-		return "", skip("dmg создаётся только на Mac (hdiutil)")
+		return "", skip("dmg is created only on a Mac (hdiutil)")
 	}
 	app := b.out[t.String()]
 	src := filepath.Join(b.BuildDir, "dmg-"+t.Arch)

@@ -1,12 +1,12 @@
-// Package rtsync — синхронизация в реальном времени через свой сервер, в дополнение
-// к Syncthing. Модель как у Affine/Yjs Y.Map: каждый документ (файл дня, people.json,
-// settings.json) раскладывается на регистры «ключ → значение», у каждого регистра —
-// метка гибридных логических часов (HLC) и устройство. Слияние — «побеждает более
-// поздняя метка» отдельно по каждому полю, поэтому правки разных полей одного события
-// на двух устройствах обе сохраняются, а порядок доставки не влияет на результат (CRDT).
+// Package rtsync is real-time synchronization through a self-hosted server, in addition
+// to Syncthing. The model is like Affine/Yjs Y.Map: every document (a day file, people.json,
+// settings.json) is split into "key → value" registers, each with a hybrid logical clock
+// (HLC) timestamp and a device. Merging is "the later timestamp wins", separately for every
+// field, so edits of different fields of one event on two devices are both kept, and the
+// delivery order does not affect the result (CRDT).
 //
-// Сервер видит только зашифрованные пакеты (AES-256-GCM, ключ семьи не покидает
-// устройства) и хранит их журналом; соединение с ним — TLS 1.3.
+// The server sees only encrypted packets (AES-256-GCM; the family key never leaves the
+// devices) and stores them as a log; the connection to it is TLS 1.3.
 package rtsync
 
 import (
@@ -17,17 +17,17 @@ import (
 	"strings"
 )
 
-// TS — метка версии регистра: HLC (мс<<16 | счётчик) и устройство для равных меток.
+// TS is a register version stamp: HLC (ms<<16 | counter) and the device to break ties.
 type TS struct {
 	T uint64
 	N string
 }
 
-// After — строго позже (полный порядок: время, затем имя устройства).
+// After reports strictly later (total order: time, then device name).
 func (a TS) After(b TS) bool { return a.T > b.T || a.T == b.T && a.N > b.N }
 
-// Reg — регистр в состоянии документа. V == nil — удалён (надгробие хранится,
-// чтобы старая правка не «воскресила» удалённое).
+// Reg is a register in the document state. V == nil means deleted (the tombstone is kept
+// so that an old edit cannot "resurrect" a deleted value).
 type Reg struct {
 	V json.RawMessage `json:"v,omitempty"`
 	T uint64          `json:"t"`
@@ -36,17 +36,17 @@ type Reg struct {
 
 func (r Reg) ts() TS { return TS{r.T, r.N} }
 
-// Op — одна правка регистра.
+// Op is a single register edit.
 type Op struct {
-	D string          `json:"d"` // документ: "days/2027-01-01.json"
-	K string          `json:"k"` // регистр
+	D string          `json:"d"` // document: "days/2027-01-01.json"
+	K string          `json:"k"` // register
 	V json.RawMessage `json:"v,omitempty"`
-	X bool            `json:"x,omitempty"` // удаление
+	X bool            `json:"x,omitempty"` // deletion
 	T uint64          `json:"t"`
 	N string          `json:"n"`
 }
 
-// apply применяет правку к регистрам; true — состояние изменилось.
+// apply applies an edit to the registers; true if the state changed.
 func apply(regs map[string]Reg, op Op) bool {
 	cur, ok := regs[op.K]
 	if ok && !(TS{op.T, op.N}).After(cur.ts()) {
@@ -60,10 +60,10 @@ func apply(regs map[string]Reg, op Op) bool {
 	return true
 }
 
-// ---------------------------------------------------------------- ключи
+// ---------------------------------------------------------------- keys
 
-// Ключ регистра: "поле" | "коллекция/id" (маркер элемента) | "коллекция/id/поле".
-// «/» и «%» внутри частей экранируются.
+// Register key: "field" | "collection/id" (element marker) | "collection/id/field".
+// "/" and "%" inside the parts are escaped.
 func esc(s string) string {
 	return strings.NewReplacer("%", "%25", "/", "%2F").Replace(s)
 }
@@ -80,17 +80,17 @@ func splitKey(k string) []string {
 	return p
 }
 
-// ---------------------------------------------------------------- разложение
+// ---------------------------------------------------------------- flattening
 
 var errNotObject = errors.New("rtsync: document is not a JSON object")
 
-// flatten раскладывает документ на регистры. Массив объектов с уникальными строковыми
-// "id" — коллекция (события дня, участники семьи): каждый элемент даёт маркер и по
-// регистру на поле. Пустой массив считается коллекцией, если isColl(ключ) — так
-// «удалили все события» не путается с обычным полем.
+// flatten splits a document into registers. An array of objects with unique string
+// "id" values is a collection (day events, family members): every element yields a marker
+// and one register per field. An empty array counts as a collection if isColl(key) holds, so
+// "all events deleted" is not mistaken for an ordinary field.
 //
-// order — маркеры элементов в порядке документа: новые элементы получают метки
-// в этом порядке, и после слияния список участников не пересортируется.
+// order lists the element markers in document order: new elements get timestamps
+// in this order, so the member list is not re-sorted after a merge.
 func flatten(content []byte, isColl func(string) bool) (regs map[string]json.RawMessage, order []string, err error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(content, &top); err != nil {
@@ -160,19 +160,19 @@ func compact(v json.RawMessage) json.RawMessage {
 	return b.Bytes()
 }
 
-// ---------------------------------------------------------------- сборка
+// ---------------------------------------------------------------- assembly
 
-// Порядок полей — как в структурах программы: файл после слияния совпадает
-// байт в байт с тем, что записала бы сама программа.
+// Field order matches the program's structs: a merged file is byte-for-byte
+// identical to what the program itself would write.
 var fieldOrder = map[string]int{
-	// день
+	// day
 	"schema": 1, "date": 2, "people": 3, "events": 4,
-	// событие
+	// event
 	"title": 10, "start": 11, "end": 12, "icon": 14, "travelBefore": 15, "travelAfter": 16,
 	"help": 17, "note": 18, "backlog": 19, "template": 20,
-	// участник
+	// member
 	"name": 30, "archived": 31,
-	// настройки
+	// settings
 	"dayStart": 40, "dayEnd": 41, "step": 42, "clock24": 43,
 }
 
@@ -192,7 +192,7 @@ func sortFields(keys []string) {
 	})
 }
 
-// Внутри элемента события «people» — список участников события (после "end").
+// Inside an event element, "people" is the event's member list (after "end").
 var elemOrder = map[string]int{"people": 13}
 
 func sortElemFields(keys []string) {
@@ -214,8 +214,8 @@ func sortElemFields(keys []string) {
 	})
 }
 
-// materialize собирает документ из регистров (живые значения; коллекции — по порядку
-// создания элементов). Возвращает отступы как json.MarshalIndent(v, "", "  ") + "\n".
+// materialize assembles a document from registers (live values; collections in element
+// creation order). The indentation matches json.MarshalIndent(v, "", "  ") + "\n".
 func materialize(regs map[string]Reg) []byte {
 	plain := map[string]json.RawMessage{}
 	type el struct {
@@ -323,7 +323,7 @@ func materialize(regs map[string]Reg) []byte {
 	return out.Bytes()
 }
 
-// live — видимые значения регистров (для сравнения с базой).
+// live returns the visible register values (for comparison with the base).
 func live(regs map[string]Reg) map[string]json.RawMessage {
 	out := make(map[string]json.RawMessage, len(regs))
 	for k, r := range regs {
@@ -347,14 +347,14 @@ func sameMap(a, b map[string]json.RawMessage) bool {
 	return true
 }
 
-// change — отличие next от base по одному регистру (V == nil — удалён).
+// change is a difference of next from base in a single register (V == nil means deleted).
 type change struct {
 	K string
 	V json.RawMessage
 }
 
-// diff — отличия next от base. Сначала маркеры элементов в порядке документа
-// (order), затем остальное по алфавиту: метки идут по возрастанию в этом порядке.
+// diff returns the differences of next from base. Element markers come first in document
+// order (order), then the rest alphabetically: timestamps increase in this order.
 func diff(base, next map[string]json.RawMessage, order []string) []change {
 	changed := func(k string) bool {
 		w, ok := base[k]

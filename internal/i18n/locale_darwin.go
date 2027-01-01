@@ -8,8 +8,8 @@ package i18n
 #include <stdlib.h>
 #include <string.h>
 
-// Первый предпочитаемый язык пользователя («ru-RU», «en-US»). Программа с окном
-// на macOS не получает LANG, поэтому спрашиваем CoreFoundation.
+// The user's first preferred language ("ru-RU", "en-US"). A GUI app on macOS
+// does not get LANG, so CoreFoundation is asked instead.
 static char* fp_preferred_language(void) {
 	CFArrayRef langs = CFLocaleCopyPreferredLanguages();
 	if (langs == NULL) return NULL;

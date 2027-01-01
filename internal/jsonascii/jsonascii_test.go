@@ -10,7 +10,7 @@ func TestMarshal(t *testing.T) {
 	s := Marshal(in)
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 {
-			t.Fatalf("не ASCII: %s", s)
+			t.Fatalf("not ASCII: %s", s)
 		}
 	}
 	var out map[string]string

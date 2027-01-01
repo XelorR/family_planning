@@ -24,10 +24,10 @@ import (
 	"familyplanner/internal/store"
 )
 
-// ---------------------------------------------------------------- строка «не сохраняется»
+// ---------------------------------------------------------------- "not saved" line
 
-// storageNotice — одна тонкая строка под верхней панелью, пока папка не выбрана:
-// календарь виден и работает сразу, а выбрать папку можно прямо отсюда.
+// storageNotice is a single thin line under the top bar while no folder is chosen:
+// the calendar is visible and usable right away, and a folder can be chosen from here.
 func (a *appUI) storageNotice(gtx layout.Context) layout.Dimensions {
 	if a.pl.Store() != nil || playFlavor {
 		return layout.Dimensions{}
@@ -69,7 +69,7 @@ func (a *appUI) storageNotice(gtx layout.Context) layout.Dimensions {
 	return layout.Dimensions{Size: image.Pt(w, m.dims.Size.Y)}
 }
 
-// ---------------------------------------------------------------- панель «Настройки»
+// ---------------------------------------------------------------- Settings panel
 
 func (a *appUI) settingsPanel(gtx layout.Context) layout.Dimensions {
 	for {
@@ -159,7 +159,7 @@ func (a *appUI) settingsPanel(gtx layout.Context) layout.Dimensions {
 			}
 			return a.button(gtx, &a.btnClock, label, false, true)
 		},
-		a.heading(T("Language"), ""),
+		a.heading(T("Language"), languageNote()),
 		a.languageRow,
 		a.heading(T("About"), ""),
 		a.note(F("Version %s · cold start: %s", version, a.startInfo())),
@@ -240,8 +240,8 @@ func (a *appUI) applyRange() {
 	a.endEd.SetText("")
 }
 
-// applyFolder переключает папку данных. Несохранённое из временного режима
-// переносится в новую папку (только то, чего там ещё нет).
+// applyFolder switches the data folder. Unsaved data from temporary mode
+// is moved into the new folder (only what is not there yet).
 func (a *appUI) applyFolder(path string) {
 	st, err := store.Open(path)
 	if err != nil {
@@ -265,7 +265,7 @@ func (a *appUI) applyFolder(path string) {
 	a.flash(msg)
 }
 
-// migrate пишет документы временного режима в папку, не затирая существующие.
+// migrate writes temporary-mode documents into the folder without overwriting existing ones.
 func migrate(st *store.Store, docs map[string][]byte) (moved, kept int) {
 	for rel, b := range docs {
 		if _, ok, err := st.Read(rel); err == nil && ok {
@@ -279,7 +279,7 @@ func migrate(st *store.Store, docs map[string][]byte) (moved, kept int) {
 	return moved, kept
 }
 
-// ---------------------------------------------------------------- язык
+// ---------------------------------------------------------------- language
 
 func (a *appUI) handleLanguage(gtx layout.Context) {
 	set := func(l i18n.Lang) {
@@ -308,6 +308,9 @@ func (a *appUI) languageRow(gtx layout.Context) layout.Dimensions {
 		sys = i18n.NameRU
 	}
 	cur := i18n.Lang(a.cfg.Lang)
+	if cur != i18n.EN && cur != i18n.RU {
+		cur = i18n.Auto // unknown value in config.json: i18n.Set treats it as Auto too
+	}
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return a.button(gtx, &a.btnLangAuto, F("As in the system (%s)", sys), cur == i18n.Auto, true)
@@ -323,10 +326,19 @@ func (a *appUI) languageRow(gtx layout.Context) layout.Dimensions {
 	)
 }
 
-// ---------------------------------------------------------------- синхронизация через сервер
+// languageNote explains the English fallback when the system language (e.g. Spanish
+// or Vietnamese) has no translation; empty when the system language is supported.
+func languageNote() string {
+	if i18n.SystemSupported() {
+		return ""
+	}
+	return F("The system language (%s) has no translation yet, so “As in the system” uses English.", i18n.SystemTag())
+}
 
-// stateDirFor — состояние синхронизации отдельно для каждой папки данных: при смене
-// папки её файлы сравниваются с общим состоянием заново, а не с базой старой папки.
+// ---------------------------------------------------------------- server synchronization
+
+// stateDirFor keeps sync state separately for every data folder: when the folder
+// changes, its files are compared with the shared state anew, not with the old folder's base.
 func stateDirFor(root string) string {
 	sum := sha256.Sum256([]byte(root))
 	return filepath.Join(appDir(), "rtsync", hex.EncodeToString(sum[:6]))
@@ -368,8 +380,8 @@ func (a *appUI) stopSync() {
 	a.syncPending = nil
 }
 
-// processSync показывает правки с других устройств; посреди жеста или ввода
-// названия — откладывает, как и внешние изменения файлов.
+// processSync shows edits from other devices; during a gesture or title entry
+// it postpones them, like external file changes.
 func (a *appUI) processSync() {
 	if a.eng == nil {
 		return
@@ -385,8 +397,8 @@ func (a *appUI) processSync() {
 	}
 }
 
-// enableSync включает синхронизацию кодом семьи. Если папка не выбрана, данные
-// переезжают во внутреннюю папку программы (иначе их негде хранить между запусками).
+// enableSync turns on sync with a family code. If no folder is chosen, data
+// moves into the app's internal folder (otherwise there is nowhere to keep it between runs).
 func (a *appUI) enableSync(code string) error {
 	if _, err := rtsync.ParseCode(code); err != nil {
 		return err
@@ -407,7 +419,7 @@ func (a *appUI) enableSync(code string) error {
 		mem := a.pl.MemoryDocs()
 		migrate(st, mem)
 		a.cfg.save()
-		a.openStore(st, a.pl.Day.Date) // запустит синхронизацию
+		a.openStore(st, a.pl.Day.Date) // starts synchronization
 		if a.eng == nil {
 			a.cfg.SyncCode = ""
 			a.cfg.save()

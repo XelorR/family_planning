@@ -2,8 +2,8 @@ module familyplanner
 
 go 1.27
 
-// Версия gioui.org вписывается командой ./build.sh --pin (go get gioui.org@latest),
-// контрольные суммы — в go.sum, проверяются по sum.golang.org.
+// The gioui.org version is written by ./build.sh --pin (go get gioui.org@latest);
+// checksums are in go.sum and verified against sum.golang.org.
 
 require gioui.org v0.10.3
 

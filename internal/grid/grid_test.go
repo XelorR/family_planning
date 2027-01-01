@@ -17,7 +17,7 @@ func TestRangeExpands(t *testing.T) {
 	d := model.Day{People: []model.PersonID{"papa"}, Events: []model.Event{
 		{ID: "a", Start: 6*60 + 30, End: 7 * 60, People: []model.PersonID{"papa"}},
 		{ID: "b", Start: 21 * 60, End: 22*60 + 10, People: []model.PersonID{"papa"}},
-		{ID: "c", Start: 2 * 60, End: 3 * 60, People: []model.PersonID{"mama"}}, // скрыта
+		{ID: "c", Start: 2 * 60, End: 3 * 60, People: []model.PersonID{"mama"}}, // hidden
 	}}
 	s, e := Range(DefaultSettings(), d)
 	if s != 6*60 || e != 23*60 {
@@ -31,7 +31,7 @@ func TestRangeExpands(t *testing.T) {
 func TestCellAtBothOrientations(t *testing.T) {
 	for _, tr := range []bool{false, true} {
 		l := lay(tr)
-		// колонка 1 (Мама), 8:00 → t = 4 слота * 20 = 80, p = 150
+		// column 1 (Mom), 8:00 → t = 4 slots * 20 = 80, p = 150
 		x, y := float32(150), float32(85)
 		if tr {
 			x, y = y, x
@@ -46,12 +46,12 @@ func TestCellAtBothOrientations(t *testing.T) {
 	}
 }
 
-// Критерий приёмки: рамка от Папы 7:00 до соседней колонки 8:00 — одно общее событие.
+// Acceptance criterion: a frame from Dad 7:00 to the adjacent column 8:00 is one shared event.
 func TestFrameAcrossNeighbours(t *testing.T) {
 	l := lay(false)
-	a := l.CellAt(10, 5)                    // Папа, 7:00
-	b := l.CellAt(150, 4*20-1)              // Мама (соседняя колонка), слот 7:45
-	s, e, c0, c1 := FrameSpan(b, a, l.Step) // направление не важно
+	a := l.CellAt(10, 5)                    // Dad, 7:00
+	b := l.CellAt(150, 4*20-1)              // Mom (adjacent column), slot 7:45
+	s, e, c0, c1 := FrameSpan(b, a, l.Step) // direction does not matter
 	if s != 420 || e != 480 || c0 != 0 || c1 != 1 {
 		t.Fatalf("%d %d %d %d", s, e, c0, c1)
 	}
@@ -73,7 +73,7 @@ func TestRunsAndParts(t *testing.T) {
 		t.Fatalf("p1 %+v", parts[1])
 	}
 	if parts[2].Event != 1 || parts[2].Lane != 1 {
-		t.Fatalf("наложение должно получить lane 1: %+v", parts[2])
+		t.Fatalf("an overlap must get lane 1: %+v", parts[2])
 	}
 }
 
@@ -121,7 +121,7 @@ func TestMoveKeepsHiddenAndClamps(t *testing.T) {
 		t.Fatalf("clamp %+v", m)
 	}
 	if e.People[0] != "mama" {
-		t.Fatal("оригинал изменён")
+		t.Fatal("original was modified")
 	}
 }
 
@@ -142,7 +142,7 @@ func TestResize(t *testing.T) {
 	if !reflect.DeepEqual(r.People, []model.PersonID{"son"}) {
 		t.Fatalf("narrow %+v", r.People)
 	}
-	// несоседние части: правим только свою часть
+	// non-adjacent parts: only the dragged part is edited
 	x := model.Event{People: []model.PersonID{"papa", "son", "ghost"}}
 	r = ResizePeople(x, cols, 2, 2, ZoneHi, 3)
 	if !reflect.DeepEqual(r.People, []model.PersonID{"papa", "son", "daughter", "ghost"}) {

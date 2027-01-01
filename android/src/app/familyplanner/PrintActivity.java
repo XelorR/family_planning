@@ -17,9 +17,9 @@ import java.io.InputStream;
 import java.io.OutputStream;
 
 /**
- * Прозрачная активити: отдаёт готовый PDF (один лист A4) системной печати Android.
- * PrintManager требует контекст активити, поэтому печать идёт не из GioActivity
- * напрямую, а отсюда. Активити закрывается, когда система закончила с документом.
+ * A transparent activity that hands the finished PDF (one A4 sheet) to Android system printing.
+ * PrintManager requires an activity context, so printing is started from here rather than
+ * from GioActivity directly. The activity closes when the system is done with the document.
  */
 public final class PrintActivity extends Activity {
     static final String EXTRA_PATH = "path";
@@ -29,7 +29,7 @@ public final class PrintActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if (state != null) return; // пересоздана системой — печать уже идёт
+        if (state != null) return; // recreated by the system: printing is already in progress
         final String path = getIntent().getStringExtra(EXTRA_PATH);
         final String name = getIntent().getStringExtra(EXTRA_NAME);
         boolean landscape = getIntent().getBooleanExtra(EXTRA_LANDSCAPE, false);

@@ -1,10 +1,11 @@
-# AUR: сборка из исходников системным Go.
+# AUR: build from source with the system Go. See docs/publishing/ for release steps.
+# GitHub names the source folder after the repository: family_planning-<version>.
 pkgname=family-planner
 pkgver=0.2.0
 pkgrel=1
 pkgdesc="Day plan for the whole family"
 arch=(x86_64 aarch64)
-url="https://github.com/familyplanner/family-planner"
+url="https://github.com/xelorr/family_planning"
 license=(GPL-3.0-only)
 depends=(glibc wayland libx11 libxcursor libxkbcommon-x11 libglvnd)
 makedepends=(go vulkan-headers)
@@ -12,11 +13,11 @@ optdepends=('zenity: folder picker' 'kdialog: folder picker')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
 sha256sums=('SKIP')
 build() {
-  cd "$pkgname-$pkgver"
+  cd "family_planning-$pkgver"
   CGO_ENABLED=1 go build -trimpath -mod=readonly -ldflags "-X main.version=$pkgver -X gioui.org/app.ID=app.familyplanner" -o family-planner ./cmd/familyplanner
 }
 package() {
-  cd "$pkgname-$pkgver"
+  cd "family_planning-$pkgver"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm755 family-planner "$pkgdir/usr/bin/family-planner"
   install -Dm644 packaging/linux/app.familyplanner.desktop "$pkgdir/usr/share/applications/app.familyplanner.desktop"

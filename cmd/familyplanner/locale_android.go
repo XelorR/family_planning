@@ -4,7 +4,7 @@ package main
 
 import "encoding/json"
 
-// systemLocaleHint — язык Android (Locale.getDefault()): переменных LANG там нет.
+// systemLocaleHint is the Android language (Locale.getDefault()): there is no LANG there.
 func systemLocaleHint() string {
 	raw, err := javaCall("locale", nil)
 	if err != nil {

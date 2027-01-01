@@ -1,7 +1,7 @@
-// Package grid — геометрия сетки дня и правки событий, без зависимостей от GUI.
+// Package grid holds the day-grid geometry and event edits, with no GUI dependencies.
 //
-// Всё считается в двух осях: t — ось времени, p — ось участников. Транспонирование
-// только меняет, какая из них горизонтальная, поэтому логика одна для обоих видов.
+// Everything is computed on two axes: t is the time axis, p is the people axis.
+// Transposing only changes which of them is horizontal, so one code path serves both views.
 package grid
 
 import (
@@ -11,19 +11,19 @@ import (
 	"familyplanner/internal/model"
 )
 
-// Settings — диапазон и шаг сетки (минуты от полуночи).
+// Settings is the grid range and step (minutes since midnight).
 type Settings struct {
 	DayStart int `json:"dayStart"`
 	DayEnd   int `json:"dayEnd"`
 	Step     int `json:"step"`
-	// Clock24 — 24-часовой формат времени. По умолчанию — 12 часов с AM/PM:
-	// детям проще понять «3 PM», чем «15:00». Общая настройка семьи (settings.json).
+	// Clock24 selects the 24-hour clock. The default is 12 hours with AM/PM:
+	// "3 PM" is easier for kids than "15:00". Shared family setting (settings.json).
 	Clock24 bool `json:"clock24,omitempty"`
 }
 
 func DefaultSettings() Settings { return Settings{DayStart: 7 * 60, DayEnd: 21 * 60, Step: 15} }
 
-// Normalize приводит настройки к допустимым значениям.
+// Normalize clamps the settings to valid values.
 func (s Settings) Normalize() Settings {
 	if s.Step <= 0 || 60%s.Step != 0 {
 		s.Step = 15
@@ -33,8 +33,8 @@ func (s Settings) Normalize() Settings {
 	return s
 }
 
-// Range — диапазон сетки для дня: настройки, расширенные до целых часов так,
-// чтобы поместились все события присутствующих участников (вместе с дорогой).
+// Range is the grid range for a day: the settings widened to whole hours so that
+// every event of the present members (including travel time) fits.
 func Range(s Settings, d model.Day) (start, end int) {
 	s = s.Normalize()
 	start, end = s.DayStart, s.DayEnd
@@ -61,14 +61,14 @@ func Range(s Settings, d model.Day) (start, end int) {
 	return start, end
 }
 
-// Layout — расположение сетки в пикселях (без заголовков).
+// Layout is the grid placement in pixels (without headers).
 type Layout struct {
 	Cols       []model.PersonID
-	Start, End int     // минуты
-	Step       int     // минуты на слот
-	SlotPx     float32 // пикселей на слот вдоль оси времени
-	ColPx      float32 // пикселей на колонку вдоль оси участников
-	Transposed bool    // false: время сверху вниз, участники в колонках
+	Start, End int     // minutes
+	Step       int     // minutes per slot
+	SlotPx     float32 // pixels per slot along the time axis
+	ColPx      float32 // pixels per column along the people axis
+	Transposed bool    // false: time runs top to bottom, people are columns
 }
 
 type Rect struct{ X0, Y0, X1, Y1 float32 }
@@ -83,7 +83,7 @@ func (l Layout) TimePx(min int) float32 {
 	return float32(min-l.Start) / float32(l.Step) * l.SlotPx
 }
 
-// Size — ширина и высота области сетки.
+// Size is the width and height of the grid area.
 func (l Layout) Size() (w, h float32) {
 	if l.Transposed {
 		return l.TimeLen(), l.PeopleLen()
@@ -91,7 +91,7 @@ func (l Layout) Size() (w, h float32) {
 	return l.PeopleLen(), l.TimeLen()
 }
 
-// ToTP переводит экранные координаты в (время, участники).
+// ToTP converts screen coordinates to (time, people).
 func (l Layout) ToTP(x, y float32) (t, p float32) {
 	if l.Transposed {
 		return x, y
@@ -99,7 +99,7 @@ func (l Layout) ToTP(x, y float32) (t, p float32) {
 	return y, x
 }
 
-// RectTP строит экранный прямоугольник из интервалов по осям t и p.
+// RectTP builds a screen rectangle from intervals on the t and p axes.
 func (l Layout) RectTP(t0, t1, p0, p1 float32) Rect {
 	if l.Transposed {
 		return Rect{t0, p0, t1, p1}
@@ -107,20 +107,20 @@ func (l Layout) RectTP(t0, t1, p0, p1 float32) Rect {
 	return Rect{p0, t0, p1, t1}
 }
 
-// MinuteAt — минута под координатой t, округлённая до ближайшей границы слота.
+// MinuteAt is the minute under coordinate t, rounded to the nearest slot boundary.
 func (l Layout) MinuteAt(t float32) int {
 	slots := int(math.Round(float64(t / l.SlotPx)))
 	return l.Start + slots*l.Step
 }
 
-// SlotAt — начало слота, в который попадает координата t (в пределах сетки).
+// SlotAt is the start of the slot containing coordinate t (clamped to the grid).
 func (l Layout) SlotAt(t float32) int {
 	s := int(math.Floor(float64(t / l.SlotPx)))
 	s = clamp(s, 0, l.Slots()-1)
 	return l.Start + s*l.Step
 }
 
-// ColAt — колонка под координатой p (в пределах сетки).
+// ColAt is the column under coordinate p (clamped to the grid).
 func (l Layout) ColAt(p float32) int {
 	if len(l.Cols) == 0 {
 		return 0
@@ -128,7 +128,7 @@ func (l Layout) ColAt(p float32) int {
 	return clamp(int(math.Floor(float64(p/l.ColPx))), 0, len(l.Cols)-1)
 }
 
-// Cell — клетка сетки: колонка и начало слота.
+// Cell is a grid cell: a column and a slot start.
 type Cell struct {
 	Col int
 	Min int
@@ -139,27 +139,27 @@ func (l Layout) CellAt(x, y float32) Cell {
 	return Cell{Col: l.ColAt(p), Min: l.SlotAt(t)}
 }
 
-// CellRect — прямоугольник клетки.
+// CellRect is the rectangle of a cell.
 func (l Layout) CellRect(c Cell) Rect {
 	t0 := l.TimePx(c.Min)
 	p0 := float32(c.Col) * l.ColPx
 	return l.RectTP(t0, t0+l.SlotPx, p0, p0+l.ColPx)
 }
 
-// ---------------------------------------------------------------- части событий
+// ---------------------------------------------------------------- event parts
 
-// Part — непрерывный кусок события по соседним колонкам [C0, C1].
-// Событие на несоседних участников рисуется несколькими частями.
+// Part is a contiguous piece of an event across adjacent columns [C0, C1].
+// An event for non-adjacent members is drawn as several parts.
 type Part struct {
-	Event int // индекс в Day.Events
+	Event int // index into Day.Events
 	C0    int
 	C1    int
-	Lane  int // смещение при наложении на другие события в тех же колонках
+	Lane  int // offset when overlapping other events in the same columns
 	First bool
 	Last  bool
 }
 
-// ColIndex — индекс колонки для каждого присутствующего участника.
+// ColIndex is the column index of every present member.
 func ColIndex(cols []model.PersonID) map[model.PersonID]int {
 	m := make(map[model.PersonID]int, len(cols))
 	for i, c := range cols {
@@ -168,7 +168,7 @@ func ColIndex(cols []model.PersonID) map[model.PersonID]int {
 	return m
 }
 
-// Runs — непрерывные диапазоны колонок, занятые событием.
+// Runs are the contiguous column ranges occupied by an event.
 func Runs(e model.Event, idx map[model.PersonID]int) [][2]int {
 	var cs []int
 	for _, p := range e.People {
@@ -195,8 +195,8 @@ func Runs(e model.Event, idx map[model.PersonID]int) [][2]int {
 	return append(runs, [2]int{start, prev})
 }
 
-// Parts — все видимые части событий дня в порядке отрисовки
-// (раньше начинающиеся — ниже; наложения получают растущий Lane).
+// Parts are all visible event parts of the day in drawing order
+// (earlier starts are drawn below; overlaps get an increasing Lane).
 func Parts(d model.Day, cols []model.PersonID) []Part {
 	idx := ColIndex(cols)
 	order := make([]int, len(d.Events))
@@ -232,7 +232,7 @@ func Parts(d model.Day, cols []model.PersonID) []Part {
 	return parts
 }
 
-// PartRect — прямоугольник части с отступами; lane сдвигает начало по оси участников.
+// PartRect is the padded rectangle of a part; lane shifts the start along the people axis.
 func (l Layout) PartRect(e model.Event, p Part, gap, laneShift float32) Rect {
 	t0, t1 := l.TimePx(e.Start), l.TimePx(e.End)
 	p0 := float32(p.C0)*l.ColPx + gap + float32(p.Lane)*laneShift
@@ -243,19 +243,19 @@ func (l Layout) PartRect(e model.Event, p Part, gap, laneShift float32) Rect {
 	return l.RectTP(t0+gap/2, t1-gap/2, p0, p1)
 }
 
-// Zone — часть блока под указателем.
+// Zone is the part of a block under the pointer.
 type Zone uint8
 
 const (
 	ZoneNone  Zone = iota
-	ZoneBody       // перемещение
-	ZoneStart      // начало по времени
-	ZoneEnd        // конец по времени
-	ZoneLo         // край по участникам (левый/верхний)
-	ZoneHi         // край по участникам (правый/нижний)
+	ZoneBody       // move
+	ZoneStart      // start time
+	ZoneEnd        // end time
+	ZoneLo         // people edge (left/top)
+	ZoneHi         // people edge (right/bottom)
 )
 
-// Hit — верхняя часть под точкой и зона. edge — толщина «ручек» в пикселях.
+// Hit returns the topmost part under a point and the zone. edge is the handle thickness in pixels.
 func (l Layout) Hit(d model.Day, parts []Part, x, y, gap, laneShift, edge float32) (int, Zone) {
 	for i := len(parts) - 1; i >= 0; i-- {
 		p := parts[i]
@@ -293,9 +293,9 @@ func (l Layout) Hit(d model.Day, parts []Part, x, y, gap, laneShift, edge float3
 	return -1, ZoneNone
 }
 
-// ---------------------------------------------------------------- правки
+// ---------------------------------------------------------------- edits
 
-// FrameSpan — событие по рамке между двумя клетками (в любом направлении).
+// FrameSpan is the event spanned by a frame between two cells (in any direction).
 func FrameSpan(a, b Cell, step int) (start, end, c0, c1 int) {
 	start, end = a.Min, b.Min
 	if end < start {
@@ -309,7 +309,7 @@ func FrameSpan(a, b Cell, step int) (start, end, c0, c1 int) {
 	return
 }
 
-// orderPeople: видимые участники в порядке колонок, затем скрытые в исходном порядке.
+// orderPeople: visible members in column order, then hidden ones in their original order.
 func orderPeople(visible map[int]bool, cols []model.PersonID, hidden []model.PersonID) []model.PersonID {
 	var out []model.PersonID
 	for i, c := range cols {
@@ -333,8 +333,8 @@ func split(e model.Event, cols []model.PersonID) (vis map[int]bool, hidden []mod
 	return
 }
 
-// Move сдвигает событие на dCol колонок и dMin минут. Все видимые участники
-// сдвигаются вместе и остаются в пределах колонок; скрытые не меняются.
+// Move shifts an event by dCol columns and dMin minutes. All visible members
+// move together and stay within the columns; hidden ones are unchanged.
 func Move(orig model.Event, cols []model.PersonID, dCol, dMin int) model.Event {
 	e := orig.Clone()
 	vis, hidden := split(orig, cols)
@@ -356,7 +356,7 @@ func Move(orig model.Event, cols []model.PersonID, dCol, dMin int) model.Event {
 	return e
 }
 
-// ResizeTime двигает начало (ZoneStart) или конец (ZoneEnd) к минуте m; минимум — один шаг.
+// ResizeTime moves the start (ZoneStart) or end (ZoneEnd) to minute m; the minimum is one step.
 func ResizeTime(orig model.Event, z Zone, m, step int) model.Event {
 	e := orig.Clone()
 	switch z {
@@ -368,7 +368,7 @@ func ResizeTime(orig model.Event, z Zone, m, step int) model.Event {
 	return e
 }
 
-// ResizePeople тянет край части [c0, c1] по участникам до колонки to.
+// ResizePeople drags the people edge of part [c0, c1] to column to.
 func ResizePeople(orig model.Event, cols []model.PersonID, c0, c1 int, z Zone, to int) model.Event {
 	e := orig.Clone()
 	vis, hidden := split(orig, cols)
@@ -391,7 +391,7 @@ func ResizePeople(orig model.Event, cols []model.PersonID, c0, c1 int, z Zone, t
 	return e
 }
 
-// Reorder переносит колонку from на позицию to.
+// Reorder moves column from to position to.
 func Reorder(cols []model.PersonID, from, to int) []model.PersonID {
 	out := append([]model.PersonID(nil), cols...)
 	if from < 0 || from >= len(out) {

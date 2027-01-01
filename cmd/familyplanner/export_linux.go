@@ -11,8 +11,8 @@ import (
 	"strings"
 )
 
-// saveDirs — «Загрузки» из ~/.config/user-dirs.dirs (на русской системе это ~/Загрузки),
-// затем ~/Downloads и домашняя папка.
+// saveDirs: the Downloads folder from ~/.config/user-dirs.dirs (its name is localized
+// on non-English systems), then ~/Downloads and the home folder.
 func saveDirs() []string {
 	home, _ := os.UserHomeDir()
 	var dirs []string
@@ -44,8 +44,8 @@ func afterSave(string) {}
 
 func platformSave(string, []byte) (string, bool, error) { return "", false, nil }
 
-// printPDF открывает лист в программе просмотра PDF по умолчанию: печать — оттуда,
-// через системный диалог (выбор принтера, двусторонняя печать и т. п.).
+// printPDF opens the sheet in the default PDF viewer; printing is done from there
+// through the system dialog (printer choice, duplex and so on).
 func printPDF(path, _ string, _ bool) error {
 	for _, c := range [][]string{{"xdg-open", path}, {"gio", "open", path}} {
 		if p, err := exec.LookPath(c[0]); err == nil {

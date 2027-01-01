@@ -1,6 +1,6 @@
-// Package interact — жесты на сетке дня (рамка, перенос, растягивание, прокрутка
-// пальцем, долгое нажатие) в виде конечного автомата без зависимостей от GUI.
-// Интерфейс передаёт сюда события указателя и применяет возвращаемые действия.
+// Package interact implements day-grid gestures (frame, move, resize, finger scrolling,
+// long press) as a state machine with no GUI dependencies.
+// The UI feeds pointer events in and applies the returned actions.
 package interact
 
 import (
@@ -24,7 +24,7 @@ const (
 	Drag
 	Release
 	Cancel
-	LongPress // интерфейс посылает, если палец не сдвинулся за LongPressDelay
+	LongPress // sent by the UI when the finger has not moved within LongPressDelay
 )
 
 const (
@@ -32,8 +32,8 @@ const (
 	DoubleClick    = 400 * time.Millisecond
 )
 
-// Input — событие указателя. X, Y — координаты в сетке (с учётом прокрутки),
-// SX, SY — экранные (для прокрутки пальцем).
+// Input is a pointer event. X, Y are grid coordinates (scroll included),
+// SX, SY are screen coordinates (for finger scrolling).
 type Input struct {
 	Kind   Kind
 	Source Source
@@ -46,12 +46,12 @@ type ActionKind uint8
 
 const (
 	None       ActionKind = iota
-	Create                // создать событие по рамке: Start, End, People → спросить название
-	Update                // сохранить изменённое событие Event
-	Select                // выделить событие EventID ("" — снять выделение)
-	Rename                // открыть правку названия EventID
-	Scroll                // прокрутить на DX, DY
-	StartTimer            // запустить таймер долгого нажатия
+	Create                // create an event from the frame: Start, End, People → ask for a title
+	Update                // save the modified event Event
+	Select                // select event EventID ("" clears the selection)
+	Rename                // open title editing for EventID
+	Scroll                // scroll by DX, DY
+	StartTimer            // start the long-press timer
 )
 
 type Action struct {
@@ -69,27 +69,27 @@ type mode uint8
 const (
 	idle mode = iota
 	framing
-	pendingTouch // палец на пустом месте или на невыделенном событии: ждём свайп, тап или долгое нажатие
-	pendingEdit  // нажатие на событие: ждём сдвиг, чтобы начать перенос/растягивание
+	pendingTouch // finger on empty space or an unselected event: waiting for swipe, tap or long press
+	pendingEdit  // press on an event: waiting for movement to start a move/resize
 	editing
 	scrolling
 )
 
-// Controller хранит состояние текущего жеста.
+// Controller holds the state of the current gesture.
 type Controller struct {
-	Slop      float32 // порог сдвига для начала жеста, px
+	Slop      float32 // movement threshold to start a gesture, px
 	Gap       float32
 	LaneShift float32
-	Edge      float32 // толщина «ручек» для мыши
-	TouchEdge float32 // толщина «ручек» для пальца (больше)
+	Edge      float32 // handle thickness for the mouse
+	TouchEdge float32 // handle thickness for a finger (larger)
 
-	Selected string // выделенное событие
+	Selected string // selected event
 
 	mode       mode
 	src        Source
-	px, py     float32 // нажатие в координатах сетки
-	sx, sy     float32 // последняя экранная точка
-	psx, psy   float32 // экранная точка нажатия
+	px, py     float32 // press point in grid coordinates
+	sx, sy     float32 // last screen point
+	psx, psy   float32 // screen point of the press
 	a, b       grid.Cell
 	part       grid.Part
 	zone       grid.Zone
@@ -104,7 +104,7 @@ func New() *Controller {
 	return &Controller{Slop: 6, Gap: 2, LaneShift: 10, Edge: 6, TouchEdge: 14}
 }
 
-// Frame — текущая рамка (для отрисовки), ok=false если рамки нет.
+// Frame is the current frame (for drawing); ok=false when there is none.
 func (c *Controller) Frame(step int) (start, end, c0, c1 int, ok bool) {
 	if c.mode != framing {
 		return 0, 0, 0, 0, false
@@ -113,7 +113,7 @@ func (c *Controller) Frame(step int) (start, end, c0, c1 int, ok bool) {
 	return s, e, x0, x1, true
 }
 
-// Preview — событие в процессе переноса/растягивания (рисуется вместо оригинала).
+// Preview is the event being moved/resized (drawn instead of the original).
 func (c *Controller) Preview() *model.Event {
 	if c.mode == editing {
 		return c.preview
@@ -121,10 +121,10 @@ func (c *Controller) Preview() *model.Event {
 	return nil
 }
 
-// Active — идёт ли жест (интерфейс захватывает указатель и не прокручивает список).
+// Active reports whether a gesture is in progress (the UI grabs the pointer and does not scroll the list).
 func (c *Controller) Active() bool { return c.mode == framing || c.mode == editing }
 
-// Zone под точкой — для курсора мыши.
+// Zone under the point, for the mouse cursor.
 func (c *Controller) ZoneAt(l grid.Layout, d model.Day, parts []grid.Part, x, y float32) grid.Zone {
 	_, z := l.Hit(d, parts, x, y, c.Gap, c.LaneShift, c.Edge)
 	return z
@@ -134,7 +134,7 @@ func (c *Controller) Reset() {
 	c.mode, c.preview = idle, nil
 }
 
-// Handle обрабатывает событие и возвращает действия для интерфейса.
+// Handle processes an event and returns actions for the UI.
 func (c *Controller) Handle(in Input, l grid.Layout, d model.Day, parts []grid.Part) []Action {
 	switch in.Kind {
 	case Press:
@@ -149,7 +149,7 @@ func (c *Controller) Handle(in Input, l grid.Layout, d model.Day, parts []grid.P
 			c.a = l.CellAt(c.px, c.py)
 			c.b = c.a
 		} else if c.mode == pendingTouch && c.hitEvent != "" {
-			// долгое нажатие на событие: выделить и сразу перенос
+			// long press on an event: select it and start moving right away
 			c.Selected = c.hitEvent
 			c.mode = pendingEdit
 			return []Action{{Kind: Select, EventID: c.hitEvent}}
@@ -180,7 +180,7 @@ func (c *Controller) press(in Input, l grid.Layout, d model.Day, parts []grid.Pa
 	case pi >= 0:
 		c.mode = pendingEdit
 		if in.Source == Mouse {
-			// двойной щелчок по событию — правка названия
+			// double click on an event: edit the title
 			if c.hitEvent == c.lastClickE && in.Time.Sub(c.lastClick) < DoubleClick {
 				c.lastClick = time.Time{}
 				c.mode = idle
@@ -265,18 +265,18 @@ func (c *Controller) release(in Input, l grid.Layout) []Action {
 		e := c.apply(in, l)
 		return []Action{{Kind: Update, Event: e}}
 	case pendingTouch:
-		// тап: выделить событие или снять выделение
+		// tap: select an event or clear the selection
 		if c.hitEvent != c.Selected {
 			c.Selected = c.hitEvent
 			return []Action{{Kind: Select, EventID: c.hitEvent}}
 		}
 	case pendingEdit:
 		if c.src == Mouse {
-			// щелчок без сдвига — запоминаем для двойного щелчка
+			// click without movement: remember it for a double click
 			c.lastClick, c.lastClickE = in.Time, c.hitEvent
 		}
 		if c.src == Touch && c.hitEvent != "" && c.hitEvent == c.Selected {
-			// повторный тап по выделенному событию — правка названия
+			// second tap on the selected event: edit the title
 			return []Action{{Kind: Rename, EventID: c.hitEvent}}
 		}
 	}

@@ -18,7 +18,7 @@ func TestResolve(t *testing.T) {
 	}
 	for _, bad := range []string{"", "/etc/passwd", `\x`, "../x", "a/../../b", "a/./b", "C:/x", "a/c:b"} {
 		if _, err := s.Resolve(bad); err == nil {
-			t.Errorf("%q: ожидалась ошибка", bad)
+			t.Errorf("%q: error expected", bad)
 		}
 	}
 }
@@ -49,7 +49,7 @@ func TestWriteReadListAtomic(t *testing.T) {
 	all, _ := os.ReadDir(filepath.Join(root, "days"))
 	for _, e := range all {
 		if strings.HasPrefix(e.Name(), TmpPrefix) {
-			t.Fatalf("остался временный файл %s", e.Name())
+			t.Fatalf("a temp file was left behind: %s", e.Name())
 		}
 	}
 	if ents, err := s.List("nope"); err != nil || len(ents) != 0 {
@@ -57,7 +57,7 @@ func TestWriteReadListAtomic(t *testing.T) {
 	}
 }
 
-// Параллельный читатель никогда не должен увидеть частично записанный файл.
+// A concurrent reader must never see a partially written file.
 func TestAtomicUnderConcurrentReads(t *testing.T) {
 	s, _ := Open(t.TempDir())
 	a := []byte(strings.Repeat("A", 1<<20))
@@ -91,7 +91,7 @@ func TestAtomicUnderConcurrentReads(t *testing.T) {
 	close(stop)
 	wg.Wait()
 	if bad > 0 {
-		t.Fatalf("читатель %d раз видел частичный файл", bad)
+		t.Fatalf("the reader saw a partial file %d times", bad)
 	}
 }
 

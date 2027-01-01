@@ -1,5 +1,5 @@
-// fpbuild — сборка «Семейного планировщика». Запускается из build.sh / build.cmd,
-// которые сначала ставят закреплённую версию Go в .tools/.
+// fpbuild builds Family Planner. It is started by build.sh / build.cmd,
+// which first install the pinned Go version into .tools/.
 package main
 
 import (
@@ -13,34 +13,41 @@ import (
 	"strings"
 )
 
-const usage = `Семейный планировщик — сборка.
+const usage = `Family Planner: build.
 
-  ./build.sh [параметры]          (Linux, macOS)
-  build.cmd  [параметры]          (Windows)
+  ./build.sh [options]            (Linux, macOS)
+  build.cmd  [options]            (Windows)
 
-Без параметров: тесты ядра + Android + текущая платформа
-(Linux и Windows — x86-64, macOS — Apple Silicon).
+No options: core tests + Android + the current platform
+(Linux and Windows: x86-64, macOS: Apple Silicon).
 
   --only linux,windows,macos,android,server
-                                       только эти платформы (server — сервер синхронизации
-                                       fpsync-server для Linux; собирается с --all или явно)
-  --arch x86-64,arm,ppc | all          архитектуры (ppc — только Linux ppc64le)
-  --all                                все платформы и все архитектуры; то, что эта
-                                       машина собрать не может, пропускается
+                                       only these platforms (server is the sync server
+                                       fpsync-server for Linux; built with --all or explicitly)
+  --arch x86-64,arm,ppc | all          architectures (ppc is Linux ppc64le only)
+  --all                                all platforms and all architectures; whatever this
+                                       machine cannot build is skipped
   --package deb,rpm,arch,flatpak,zip,winget,scoop,dmg,aab
-                                       упаковать; формат добавляет свою платформу
-  --package-all                        все форматы для собранных платформ
-  --play                               то же, что --package aab (Google Play)
-  --fdroid                             Android для F-Droid: неподписанный APK, SDK и NDK
-                                       из окружения (ANDROID_HOME, ANDROID_NDK_HOME)
-  --no-tests                           не запускать тесты ядра
-  --pin                                закрепить версии и sha256 в tools.lock, go.mod, go.sum
-  --accept-android-licenses            согласие с лицензиями Android SDK без вопроса
-  --install-system-deps                ставить системные пакеты Linux без вопроса
-  --dry-run                            только показать план
+                                       package; a format adds its own platform
+  --package-all                        all formats for the built platforms
+  --play                               same as --package aab (Google Play)
+  --fdroid                             Android for F-Droid: unsigned APK, SDK and NDK
+                                       from the environment (ANDROID_HOME, ANDROID_NDK_HOME)
+  --no-tests                           do not run the core tests
+  --pin                                pin versions and sha256 in tools.lock, go.mod, go.sum
+  --accept-android-licenses            accept the Android SDK licenses without asking
+  --install-system-deps                install Linux system packages without asking
+  --dry-run                            only show the plan
 
-Результаты — в dist/, журналы — в build/logs/.
-Переменные: FP_SIGNING_DIR (ключи подписи), FP_RELEASE_URL (адрес выкладки для
+Sync server as a systemd service (Linux, handled by build.sh itself):
+  --install-server                     build fpsync-server, install it as a systemd
+                                       service, start it and print how to connect
+  --remove-server                      stop and remove the service (data is kept;
+                                       add --purge to delete it as well)
+  ./build.sh --install-server --help   all server options
+
+Results go to dist/, logs to build/logs/.
+Variables: FP_SIGNING_DIR (signing keys), FP_RELEASE_URL (release URL for
 winget/scoop), FP_MACOS_SIGN_IDENTITY, FP_ANDROID_ABIS, FP_CONTAINER (podman|docker).
 `
 
@@ -48,10 +55,10 @@ const (
 	appID    = "app.familyplanner"
 	appName  = "Family Planner"
 	binName  = "family-planner"
-	homepage = "https://github.com/familyplanner/family-planner" // поменяйте на свой репозиторий
+	homepage = "https://github.com/xelorr/family_planning" // the public repository (release downloads, manifests)
 )
 
-// Build — состояние одного запуска.
+// Build is the state of a single run.
 type Build struct {
 	O                                    Options
 	Root, Tools, BuildDir, Dist, LogDir  string
@@ -59,7 +66,7 @@ type Build struct {
 	lock                                 *lockFile
 	plan                                 Plan
 	host                                 string
-	out                                  map[string]string // сборка → путь к результату (stage, .exe, .app)
+	out                                  map[string]string // build → path to the result (stage, .exe, .app)
 	depsFail                             map[string]string
 	goEnv                                []string
 	gogio, javaHome, sdk, btDir, ndkRoot string
@@ -121,7 +128,7 @@ func findRoot() (string, error) {
 		}
 		p := filepath.Dir(d)
 		if p == d {
-			return "", errors.New("не найден корень проекта (tools.lock)")
+			return "", errors.New("project root not found (tools.lock)")
 		}
 		d = p
 	}
@@ -148,7 +155,7 @@ func (b *Build) steps() []step {
 
 func (b *Build) runAll() int {
 	steps := b.steps()
-	fmt.Fprintf(os.Stderr, "%s %s %s на %s/%s\n", paint("1", "==>"), appName, b.Version, runtime.GOOS, runtime.GOARCH)
+	fmt.Fprintf(os.Stderr, "%s %s %s on %s/%s\n", paint("1", "==>"), appName, b.Version, runtime.GOOS, runtime.GOARCH)
 	for _, n := range b.plan.Notes {
 		warnf("%s", n)
 	}
@@ -156,7 +163,7 @@ func (b *Build) runAll() int {
 		for _, s := range steps {
 			extra := ""
 			if s.t != nil && !s.t.Explicit {
-				extra = " (если возможно на этой машине)"
+				extra = " (if possible on this machine)"
 			}
 			fmt.Println(s.name + extra)
 		}
@@ -171,7 +178,7 @@ func (b *Build) runAll() int {
 	for _, s := range steps {
 		order = append(order, s.name)
 		if stop != "" {
-			res[s.name] = result{"fail", "пропущено: не прошёл шаг «" + stop + "»"}
+			res[s.name] = result{"fail", "skipped: step \"" + stop + "\" failed"}
 			continue
 		}
 		if s.pkg != nil {
@@ -180,11 +187,11 @@ func (b *Build) runAll() int {
 				if r.status == "fail" {
 					st = "fail"
 				}
-				res[s.name] = result{st, "нет сборки " + s.pkg.T.String()}
+				res[s.name] = result{st, "no build for " + s.pkg.T.String()}
 				continue
 			}
 		}
-		fmt.Fprintf(os.Stderr, "%s %s\n", paint("1", "==>"), paint("1", "Шаг: "+s.name))
+		fmt.Fprintf(os.Stderr, "%s %s\n", paint("1", "==>"), paint("1", "Step: "+s.name))
 		lf, _ := os.Create(filepath.Join(b.LogDir, strings.ReplaceAll(s.name, ":", "_")+".log"))
 		stepOut = io.MultiWriter(os.Stderr, lf)
 		art, err := s.fn()
@@ -214,27 +221,27 @@ func (b *Build) runAll() int {
 			w = len([]rune(n))
 		}
 	}
-	fmt.Println(paint("1", fmt.Sprintf("%-*s  %-7s %s", w, "Шаг", "Статус", "Результат")))
+	fmt.Println(paint("1", fmt.Sprintf("%-*s  %-7s %s", w, "Step", "Status", "Result")))
 	failed := false
 	for _, n := range order {
 		r := res[n]
-		st := map[string]string{"ok": paint("32", "OK     "), "skip": paint("33", "ПРОПУСК"), "fail": paint("31", "ОШИБКА ")}[r.status]
+		st := map[string]string{"ok": paint("32", "OK     "), "skip": paint("33", "SKIPPED"), "fail": paint("31", "FAILED ")}[r.status]
 		fmt.Printf("%-*s  %s %s\n", w, n, st, r.detail)
 		if r.status == "fail" {
 			failed = true
 		}
 	}
 	if failed {
-		fmt.Println("Полные журналы: build/logs/")
+		fmt.Println("Full logs: build/logs/")
 		return 1
 	}
 	return 0
 }
 
-// ---------------------------------------------------------------- шаги
+// ---------------------------------------------------------------- steps
 
 func (b *Build) stepPin() (string, error) {
-	logf("Закрепляю версии Go-модулей (целостность проверяется по sum.golang.org)")
+	logf("Pinning Go module versions (integrity is verified against sum.golang.org)")
 	if err := run(cmdOpt{dir: b.Root}, "go", "get", "gioui.org@latest"); err != nil {
 		return "", err
 	}
@@ -243,12 +250,12 @@ func (b *Build) stepPin() (string, error) {
 	}
 	gv, err := output(cmdOpt{dir: b.Root}, "go", "list", "-m", "-f", "{{.Version}}", "gioui.org/cmd@latest")
 	if err != nil {
-		return "", fail("не удалось узнать версию gioui.org/cmd")
+		return "", fail("could not determine the gioui.org/cmd version")
 	}
 	if err := b.lock.set("gogio", 1, gv); err != nil {
 		return "", err
 	}
-	// Go и JDK всех платформ закрепляются по официальным спискам — без скачивания.
+	// Go and JDK for all platforms are pinned from the official lists, without downloading.
 	var names []string
 	for _, ln := range b.lock.lines {
 		f := strings.Split(ln, "|")
@@ -261,22 +268,22 @@ func (b *Build) stepPin() (string, error) {
 		e, _ := b.lock.get(n)
 		sha, err := officialSHA(n, e.URL)
 		if err != nil {
-			warnf("%s: официальный sha256 не получен (%v) — закрепится при первом скачивании с --pin", n, err)
+			warnf("%s: official sha256 not available (%v); it will be pinned on first download with --pin", n, err)
 			continue
 		}
 		b.lock.set(n, 3, sha)
-		logf("Закреплено: %s %s", n, sha)
+		logf("Pinned: %s %s", n, sha)
 	}
-	// Остальное (Android SDK, bundletool, образ контейнера) закрепляется при первом скачивании с --pin.
+	// Everything else (Android SDK, bundletool, container image) is pinned on first download with --pin.
 	return "tools.lock, go.mod, go.sum", nil
 }
 
 func (b *Build) stepTests() (string, error) {
-	logf("go test ./internal/... (ядро: модель, сетка, жесты, хранение, печать, синхронизация, переводы)")
+	logf("go test ./internal/... (core: model, grid, gestures, storage, printing, sync, translations)")
 	if err := run(cmdOpt{dir: b.Root}, "go", "test", "-count=1", "./internal/..."); err != nil {
-		return "", fail("тесты ядра не прошли — сборка остановлена")
+		return "", fail("core tests failed; build stopped")
 	}
-	return "ядро: все тесты прошли", nil
+	return "core: all tests passed", nil
 }
 
 func (b *Build) buildTarget(t Target) (string, error) {
@@ -298,7 +305,7 @@ func (b *Build) buildTarget(t Target) (string, error) {
 		}
 		return b.buildAndroid(flavorFull)
 	}
-	return "", fail("неизвестная платформа %s", t.OS)
+	return "", fail("unknown platform %s", t.OS)
 }
 
 func (b *Build) buildPkg(p Pkg) (string, error) {
@@ -325,10 +332,10 @@ func (b *Build) buildPkg(p Pkg) (string, error) {
 	case "aab":
 		return b.buildAndroid(flavorPlay)
 	}
-	return "", fail("неизвестный формат %s", p.Format)
+	return "", fail("unknown format %s", p.Format)
 }
 
-// distName — имя файла результата: FamilyPlanner-0.2.0-linux-x64.tar.gz.
+// distName is the result file name: FamilyPlanner-0.2.0-linux-x64.tar.gz.
 func (b *Build) distName(t Target, ext string) string {
 	n := "FamilyPlanner-" + b.Version
 	if t.OS != Android {

@@ -17,17 +17,17 @@ import (
 	"familyplanner/internal/store"
 )
 
-// Options — настройка движка.
+// Options configures the engine.
 type Options struct {
 	Code     Code
-	StateDir string                // личная папка программы (не синхронизируемая папка данных!)
-	Root     string                // папка данных: для начального сравнения с файлами
-	Valid    func(rel string) bool // какие документы синхронизировать
-	OnChange func()                // есть что показать (правки с других устройств, статус)
-	Client   *http.Client          // для тестов; nil — TLS 1.3 с проверкой отпечатка из кода
+	StateDir string                // the program's private folder (not the synced data folder!)
+	Root     string                // data folder: for the initial comparison with files
+	Valid    func(rel string) bool // which documents to synchronize
+	OnChange func()                // there is something to show (edits from other devices, status)
+	Client   *http.Client          // for tests; nil means TLS 1.3 with the fingerprint from the code
 }
 
-// Состояния соединения — ключи перевода.
+// Connection states are translation keys.
 const (
 	StateConnecting = "Connecting…"
 	StateOnline     = "Online"
@@ -36,11 +36,11 @@ const (
 	StateStopped    = "Off"
 )
 
-// Status — для строки состояния в настройках.
+// Status is for the status line in settings.
 type Status struct {
 	State   string
-	Err     string // текст ошибки (ключ перевода или сообщение сети)
-	Pending int    // правок ждут отправки
+	Err     string // error text (a translation key or a network message)
+	Pending int    // edits waiting to be sent
 	Synced  time.Time
 }
 
@@ -57,8 +57,8 @@ type meta struct {
 	Outbox  []Op   `json:"outbox,omitempty"`
 }
 
-// Engine хранит состояние CRDT, сливает правки и обменивается ими с сервером.
-// Commit, Accept, Materialize и TakeDirty вызываются из потока интерфейса.
+// Engine holds the CRDT state, merges edits and exchanges them with the server.
+// Commit, Accept, Materialize and TakeDirty are called from the UI thread.
 type Engine struct {
 	opt  Options
 	k    keys
@@ -68,9 +68,9 @@ type Engine struct {
 	mu        sync.Mutex
 	m         meta
 	docs      map[string]*doc
-	dirty     map[string]bool // показать/записать слитое (Planner.Reconcile)
-	touched   map[string]bool // документ трогал интерфейс в этом сеансе — начальный обход его не читает
-	changed   map[string]bool // сохранить состояние документа на диск
+	dirty     map[string]bool // show/write the merged result (Planner.Reconcile)
+	touched   map[string]bool // the UI touched the document this session; the initial scan skips it
+	changed   map[string]bool // persist the document state to disk
 	metaDirty bool
 	status    Status
 	scanned   bool
@@ -80,10 +80,10 @@ type Engine struct {
 	wg   sync.WaitGroup
 }
 
-// Space — имя пространства семьи на сервере (для папки состояния и отладки).
+// Space is the family's space name on the server (for the state folder and debugging).
 func (e *Engine) Space() string { return e.k.space }
 
-// New открывает состояние (или создаёт новое) и запускает обмен с сервером.
+// New opens the state (or creates a new one) and starts exchanging with the server.
 func New(opt Options) (*Engine, error) {
 	if opt.Code.Key == nil {
 		return nil, ErrCodeKey
@@ -115,7 +115,7 @@ func New(opt Options) (*Engine, error) {
 	return e, nil
 }
 
-// Close останавливает обмен и сохраняет состояние.
+// Close stops the exchange and saves the state.
 func (e *Engine) Close() {
 	select {
 	case <-e.stop:
@@ -127,7 +127,7 @@ func (e *Engine) Close() {
 	e.flush()
 }
 
-// Status — текущее состояние соединения.
+// Status is the current connection state.
 func (e *Engine) Status() Status {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -146,7 +146,7 @@ func (e *Engine) setStatus(state, errText string) {
 	e.opt.OnChange()
 }
 
-// ---------------------------------------------------------------- состояние на диске
+// ---------------------------------------------------------------- on-disk state
 
 func docFile(rel string) string { return url.PathEscape(rel) + ".json" }
 
@@ -186,7 +186,7 @@ func (e *Engine) load() error {
 		}
 		d := &doc{}
 		if err := json.Unmarshal(b, d); err != nil {
-			continue // повреждённое состояние документа — получим заново с сервера
+			continue // damaged document state: it will be fetched again from the server
 		}
 		if d.Regs == nil {
 			d.Regs = map[string]Reg{}
@@ -196,8 +196,8 @@ func (e *Engine) load() error {
 	return nil
 }
 
-// flush сохраняет изменённые документы, затем meta: если процесс прервётся между
-// ними, lastSeq останется старым и правки просто придут ещё раз (они идемпотентны).
+// flush saves the changed documents, then meta: if the process dies in between,
+// lastSeq stays old and the edits simply arrive again (they are idempotent).
 func (e *Engine) flush() {
 	e.mu.Lock()
 	type item struct {
@@ -254,7 +254,7 @@ func (e *Engine) flushLoop() {
 	}
 }
 
-// ---------------------------------------------------------------- правки интерфейса
+// ---------------------------------------------------------------- UI edits
 
 func (e *Engine) doc(rel string) *doc {
 	d := e.docs[rel]
@@ -297,9 +297,9 @@ func (e *Engine) emit(rel string, d *doc, k string, v json.RawMessage) {
 	e.metaDirty = true
 }
 
-// Commit — документ rel теперь такой (before — каким его видела программа до правки,
-// nil — неизвестно). Отличия от базы становятся правками; правки с других устройств,
-// которых ещё нет в базе, не откатываются (трёхстороннее сравнение).
+// Commit: document rel now looks like this (before is how the program saw it before the edit,
+// nil if unknown). Differences from the base become edits; edits from other devices
+// that are not in the base yet are not rolled back (three-way comparison).
 func (e *Engine) Commit(rel string, before, after []byte) {
 	if !e.opt.Valid(rel) {
 		return
@@ -317,9 +317,9 @@ func (e *Engine) Commit(rel string, before, after []byte) {
 func (e *Engine) commitLocked(rel string, before, after []byte) (notify bool) {
 	d := e.doc(rel)
 	if !d.HasBase {
-		// Документ впервые: загружаем то, чего ещё нет в общем состоянии. Совпадающие
-		// поля не перезаписываем свежей меткой — иначе старая копия файла (например,
-		// привезённая Syncthing неделю назад) победила бы более новые правки.
+		// First time this document is seen: load what the shared state lacks. Matching fields
+		// are not overwritten with a fresh timestamp, otherwise an old copy of the file (e.g.
+		// delivered by Syncthing a week ago) would win over newer edits.
 		seed := before
 		if seed == nil {
 			seed = after
@@ -337,7 +337,7 @@ func (e *Engine) commitLocked(rel string, before, after []byte) (notify bool) {
 	}
 	next, order, err := flatten(after, d.isColl)
 	if err != nil {
-		return false // не JSON-объект — не трогаем
+		return false // not a JSON object: leave it alone
 	}
 	for _, ch := range diff(d.Base, next, order) {
 		e.emit(rel, d, ch.K, ch.V)
@@ -351,7 +351,7 @@ func (e *Engine) commitLocked(rel string, before, after []byte) (notify bool) {
 	return false
 }
 
-// Accept — слитое содержимое записано и показано: оно становится базой.
+// Accept: the merged content has been written and shown; it becomes the base.
 func (e *Engine) Accept(rel string, content []byte) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -367,9 +367,9 @@ func (e *Engine) Accept(rel string, content []byte) {
 	}
 }
 
-// Materialize — слитое состояние документа, если оно отличается от базы.
-// Документ, который здесь ещё не видели, сначала сравнивается с файлом на диске:
-// своё, чего нет у других, уходит на сервер, а не затирается.
+// Materialize returns the merged document state if it differs from the base.
+// A document not seen here yet is first compared with the file on disk:
+// local changes that others lack are sent to the server instead of being overwritten.
 func (e *Engine) Materialize(rel string) ([]byte, bool) {
 	e.mu.Lock()
 	d := e.docs[rel]
@@ -399,7 +399,7 @@ func (e *Engine) Materialize(rel string) ([]byte, bool) {
 	return materialize(d.Regs), true
 }
 
-// TakeDirty — документы, которые нужно показать/записать (Planner.Reconcile).
+// TakeDirty returns the documents to show/write (Planner.Reconcile).
 func (e *Engine) TakeDirty() []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -422,7 +422,7 @@ func (e *Engine) kick() {
 	}
 }
 
-// ---------------------------------------------------------------- правки с сервера
+// ---------------------------------------------------------------- edits from the server
 
 func (e *Engine) receive(seq uint64, blob []byte) {
 	b, err := e.k.open(blob)
@@ -458,8 +458,8 @@ func (e *Engine) receive(seq uint64, blob []byte) {
 	}
 }
 
-// scan — один раз после первой синхронизации: изменения файлов, сделанные, пока
-// программа была закрыта (Syncthing, правка руками), и документы, которых здесь нет.
+// scan runs once after the first sync: file changes made while the program was
+// closed (Syncthing, manual edits) and documents that do not exist here.
 func (e *Engine) scan() {
 	e.mu.Lock()
 	if e.scanned {
@@ -495,7 +495,7 @@ func (e *Engine) scan() {
 	e.opt.OnChange()
 }
 
-// listDocs — *.json в корне и в подпапках первого уровня (как store.Scan).
+// listDocs returns *.json in the root and in first-level subfolders (like store.Scan).
 func listDocs(root string) []string {
 	var out []string
 	top, _ := os.ReadDir(root)

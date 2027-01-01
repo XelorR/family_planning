@@ -1,6 +1,6 @@
-// Package planner — состояние приложения: участники, текущий день, отмена/повтор,
-// чтение и запись файлов папки данных. Вызывается только из потока интерфейса;
-// запись на диск идёт в фоне и не блокирует интерфейс.
+// Package planner is the application state: members, the current day, undo/redo,
+// reading and writing files in the data folder. It is called only from the UI thread;
+// disk writes happen in the background and never block the UI.
 package planner
 
 import (
@@ -27,21 +27,21 @@ const (
 
 func DayFile(date string) string { return "days/" + date + ".json" }
 
-// Syncer — синхронизация в реальном времени (internal/rtsync.Engine).
-// Все методы вызываются только из потока интерфейса.
+// Syncer is real-time synchronization (internal/rtsync.Engine).
+// All methods are called only from the UI thread.
 type Syncer interface {
-	// Commit: документ rel теперь выглядит как after (правка в программе или внешнее
-	// изменение файла, например от Syncthing); before — каким его видела программа
-	// до этого (nil — не знает). Отличия от базы уходят на сервер.
+	// Commit: document rel now looks like after (an in-app edit or an external file
+	// change, e.g. from Syncthing); before is how the program saw it previously
+	// (nil if unknown). Differences from the base are sent to the server.
 	Commit(rel string, before, after []byte)
-	// Materialize — слитое состояние документа; ok=false — документа нет или
-	// он совпадает с базой (записывать нечего).
+	// Materialize returns the merged document state; ok=false if the document does
+	// not exist or equals the base (nothing to write).
 	Materialize(rel string) (content []byte, ok bool)
-	// Accept: слитое содержимое записано и показано — оно становится базой.
+	// Accept: the merged content has been written and shown; it becomes the base.
 	Accept(rel string, content []byte)
 }
 
-// Synced — участвует ли файл в синхронизации в реальном времени.
+// Synced reports whether a file takes part in real-time synchronization.
 func Synced(rel string) bool {
 	if rel == peopleFile || rel == settingsFile {
 		return true
@@ -55,30 +55,30 @@ func Synced(rel string) bool {
 	return err == nil
 }
 
-// Planner — всё, что видит и меняет интерфейс.
+// Planner is everything the UI sees and changes.
 type Planner struct {
 	Family   model.Family
 	Day      model.Day
 	Settings grid.Settings
 
-	// ReadOnly — причина, по которой текущий день нельзя менять (повреждённый файл,
-	// файл новой версии программы). Пустая строка — можно.
+	// ReadOnly is the reason the current day cannot be edited (a damaged file,
+	// a file from a newer program version). An empty string means it can.
 	ReadOnly string
-	// Notice — последнее сообщение для пользователя (ошибки чтения и т. п.).
+	// Notice is the latest message for the user (read errors and the like).
 	Notice string
-	// familyRO — причина, по которой список участников нельзя менять (повреждён people.json).
+	// familyRO is the reason the member list cannot be edited (people.json is damaged).
 	familyRO string
 
 	st      *store.Store
 	saver   *saver
 	undo    []snapshot
 	redo    []snapshot
-	written map[string][]byte // что мы сами записали последним — чтобы не принимать своё за внешнее
-	dayOK   bool              // день загружен из файла или создан нами (можно писать)
+	written map[string][]byte // what we wrote last, so our own write is not taken for an external one
+	dayOK   bool              // the day was loaded from a file or created by us (safe to write)
 	now     func() time.Time
 	sync    Syncer
-	known   map[string][]byte // содержимое, которое видела программа (база для Commit)
-	mem     map[string][]byte // временный режим без папки: все дни живут до закрытия
+	known   map[string][]byte // content the program has seen (the base for Commit)
+	mem     map[string][]byte // temporary mode without a folder: all days live until the app closes
 }
 
 type snapshot struct {
@@ -86,7 +86,7 @@ type snapshot struct {
 	day    model.Day
 }
 
-// New создаёт планировщик. st == nil — работа в памяти (папка ещё не выбрана).
+// New creates a planner. st == nil means in-memory mode (no folder chosen yet).
 func New(st *store.Store, date string) *Planner {
 	p := &Planner{st: st, written: map[string][]byte{}, known: map[string][]byte{}, mem: map[string][]byte{}, now: time.Now}
 	if st != nil {
@@ -98,7 +98,7 @@ func New(st *store.Store, date string) *Planner {
 	return p
 }
 
-// Close дожидается окончания фоновой записи.
+// Close waits for background writes to finish.
 func (p *Planner) Close() {
 	if p.saver != nil {
 		p.saver.close()
@@ -107,7 +107,7 @@ func (p *Planner) Close() {
 
 func (p *Planner) Store() *store.Store { return p.st }
 
-// SaveError возвращает и сбрасывает последнюю ошибку фоновой записи.
+// SaveError returns and clears the latest background write error.
 func (p *Planner) SaveError() string {
 	if p.saver == nil {
 		return ""
@@ -115,7 +115,7 @@ func (p *Planner) SaveError() string {
 	return p.saver.takeError()
 }
 
-// ---------------------------------------------------------------- загрузка
+// ---------------------------------------------------------------- loading
 
 func (p *Planner) read(rel string, v any) (found bool, err error) {
 	var b []byte
@@ -161,7 +161,7 @@ func (p *Planner) loadSettings() {
 	p.Settings = s.Normalize()
 }
 
-// Open переключает на день date. История отмены относится к одному дню.
+// Open switches to day date. Undo history belongs to a single day.
 func (p *Planner) Open(date string) {
 	p.undo, p.redo = nil, nil
 	p.ReadOnly = ""
@@ -185,7 +185,7 @@ func (p *Planner) Open(date string) {
 	}
 }
 
-// Columns — присутствующие участники в порядке колонок (только известные).
+// Columns returns the present members in column order (known ones only).
 func (p *Planner) Columns() []model.PersonID {
 	var out []model.PersonID
 	for _, id := range p.Day.People {
@@ -196,12 +196,12 @@ func (p *Planner) Columns() []model.PersonID {
 	return out
 }
 
-// ---------------------------------------------------------------- изменения
+// ---------------------------------------------------------------- changes
 
-// ErrReadOnly — правка дня, открытого только для чтения. Текст переводится при показе.
+// ErrReadOnly is returned for edits of a read-only day. The text is translated when shown.
 var ErrReadOnly = errors.New("the day is open read-only")
 
-// change — общий путь любой правки: снимок для отмены, правка, сохранение.
+// change is the common path of every edit: undo snapshot, edit, save.
 func (p *Planner) change(familyToo bool, fn func()) error {
 	if p.ReadOnly != "" {
 		return ErrReadOnly
@@ -251,7 +251,7 @@ func (p *Planner) step(from, to *[]snapshot) bool {
 
 func (p *Planner) newID(prefix string) string { return model.NewID(prefix, p.now(), rand.Uint32()) }
 
-// CreateEvent добавляет событие и возвращает его ID.
+// CreateEvent adds an event and returns its ID.
 func (p *Planner) CreateEvent(title string, start, end int, people []model.PersonID) (string, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
@@ -268,14 +268,14 @@ func (p *Planner) CreateEvent(title string, start, end int, people []model.Perso
 	return id, err
 }
 
-// UpdateEvent заменяет событие с тем же ID (результат перетаскивания или правки).
+// UpdateEvent replaces the event with the same ID (result of a drag or an edit).
 func (p *Planner) UpdateEvent(e model.Event) error {
 	i := p.Day.EventIndex(e.ID)
 	if i < 0 {
 		return errors.New(i18n.T("event not found"))
 	}
 	if sameJSON(p.Day.Events[i], e) {
-		return nil // без лишней записи и пункта отмены
+		return nil // no redundant write and no undo entry
 	}
 	return p.change(false, func() { p.Day.Events[i] = e.Clone() })
 }
@@ -288,8 +288,8 @@ func (p *Planner) DeleteEvent(id string) error {
 	return p.change(false, func() { p.Day.Events = append(p.Day.Events[:i], p.Day.Events[i+1:]...) })
 }
 
-// SetPresent включает или исключает участника из дня. События не удаляются:
-// у отсутствующего они просто скрыты и не печатаются.
+// SetPresent includes or excludes a member for the day. Events are not deleted:
+// an absent member's events are simply hidden and not printed.
 func (p *Planner) SetPresent(id model.PersonID, on bool) error {
 	if p.Day.Present(id) == on {
 		return nil
@@ -309,7 +309,7 @@ func (p *Planner) SetPresent(id model.PersonID, on bool) error {
 	})
 }
 
-// MoveColumn переставляет колонку (порядок сохраняется для дня).
+// MoveColumn reorders a column (the order is saved per day).
 func (p *Planner) MoveColumn(from, to int) error {
 	cols := p.Columns()
 	if from == to || from < 0 || from >= len(cols) {
@@ -317,7 +317,7 @@ func (p *Planner) MoveColumn(from, to int) error {
 	}
 	next := grid.Reorder(cols, from, to)
 	return p.change(false, func() {
-		// неизвестные участники (если есть в файле) сохраняются в конце
+		// unknown members (if present in the file) are kept at the end
 		known := map[model.PersonID]bool{}
 		for _, c := range next {
 			known[c] = true
@@ -352,7 +352,7 @@ func (p *Planner) RenamePerson(id model.PersonID, name string) error {
 	return p.changePerson(id, func(q *model.Person) { q.Name = name })
 }
 
-// ArchivePerson скрывает участника из новых дней и списков; его события и дни не трогаются.
+// ArchivePerson hides a member from new days and lists; their events and days are untouched.
 func (p *Planner) ArchivePerson(id model.PersonID, archived bool) error {
 	return p.changePerson(id, func(q *model.Person) { q.Archived = archived })
 }
@@ -371,7 +371,7 @@ func (p *Planner) changePerson(id model.PersonID, fn func(*model.Person)) error 
 	return errors.New(i18n.T("member not found"))
 }
 
-// ---------------------------------------------------------------- запись
+// ---------------------------------------------------------------- writing
 
 func (p *Planner) saveDay() {
 	if p.ReadOnly == "" {
@@ -403,24 +403,24 @@ func (p *Planner) save(rel string, v any) {
 	p.known[rel] = b
 }
 
-// Flush дожидается записи всего, что поставлено в очередь (для тестов и выхода).
+// Flush waits until everything queued has been written (for tests and exit).
 func (p *Planner) Flush() {
 	if p.saver != nil {
 		p.saver.flush()
 	}
 }
 
-// ---------------------------------------------------------------- внешние изменения
+// ---------------------------------------------------------------- external changes
 
-// External обрабатывает пути, изменившиеся в папке (из опроса store.Scan/Diff).
-// Возвращает true, если видимое состояние изменилось.
+// External processes paths that changed in the folder (from store.Scan/Diff polling).
+// It returns true if the visible state changed.
 func (p *Planner) External(paths []string) bool {
 	if p.st == nil {
 		return false
 	}
 	changed := false
 	if p.sync != nil {
-		// Изменения файлов извне (Syncthing, правка руками) — тоже правки: отправляем их.
+		// External file changes (Syncthing, manual edits) are edits too: send them.
 		for _, rel := range paths {
 			if !Synced(rel) || p.isOwnWrite(rel) {
 				continue
@@ -455,7 +455,7 @@ func (p *Planner) External(paths []string) bool {
 
 func (p *Planner) isOwnWrite(rel string) bool {
 	if p.saver != nil && p.saver.pending(rel) {
-		return true // наша запись ещё в пути — её результат и увидим
+		return true // our write is still in flight; we will see its result
 	}
 	b, ok, err := p.st.Read(rel)
 	return err == nil && ok && bytes.Equal(b, p.written[rel])
@@ -467,9 +467,9 @@ func sameJSON(a, b any) bool {
 	return bytes.Equal(ja, jb)
 }
 
-// ---------------------------------------------------------------- фоновая запись
+// ---------------------------------------------------------------- background writing
 
-// saver пишет последнюю версию каждого файла в фоне; частые правки схлопываются.
+// saver writes the latest version of each file in the background; rapid edits are coalesced.
 type saver struct {
 	st      *store.Store
 	lastErr string
@@ -555,8 +555,8 @@ func (s *saver) close() {
 	<-s.done
 }
 
-// SetSettings меняет диапазон сетки (общий для всех устройств, settings.json).
-// Это настройка, а не правка дня, поэтому в историю отмены не попадает.
+// SetSettings changes the grid range (shared by all devices, settings.json).
+// This is a setting, not a day edit, so it does not go into the undo history.
 func (p *Planner) SetSettings(s grid.Settings) {
 	s = s.Normalize()
 	if s == p.Settings {
@@ -566,14 +566,14 @@ func (p *Planner) SetSettings(s grid.Settings) {
 	p.save(settingsFile, s)
 }
 
-// ---------------------------------------------------------------- синхронизация в реальном времени
+// ---------------------------------------------------------------- real-time synchronization
 
-// SetSync подключает (или отключает при nil) синхронизацию в реальном времени.
+// SetSync attaches (or detaches, when nil) real-time synchronization.
 func (p *Planner) SetSync(s Syncer) { p.sync = s }
 
-// Reconcile записывает и показывает слитое состояние документов rels (пришли
-// правки с других устройств). Возвращает true, если изменилось видимое.
-// Повреждённые файлы и файлы новой схемы не перезаписываются — как и при ручной правке.
+// Reconcile writes and shows the merged state of documents rels (edits arrived
+// from other devices). It returns true if anything visible changed.
+// Damaged files and files with a newer schema are not overwritten, same as with manual edits.
 func (p *Planner) Reconcile(rels []string) bool {
 	if p.sync == nil {
 		return false
@@ -599,7 +599,7 @@ func (p *Planner) Reconcile(rels []string) bool {
 				continue
 			}
 			if d.Schema > model.SchemaVersion {
-				continue // прочитает более новая версия программы; у нас файл не трогаем
+				continue // a newer program version will read it; we leave the file alone
 			}
 			if d.Events == nil {
 				d.Events = []model.Event{}
@@ -607,7 +607,7 @@ func (p *Planner) Reconcile(rels []string) bool {
 			d.Date = p.Day.Date
 			if !sameJSON(d, p.Day) {
 				p.Day = d
-				p.undo, p.redo = nil, nil // история относится к версии дня, которой больше нет
+				p.undo, p.redo = nil, nil // history refers to a version of the day that no longer exists
 				changed = true
 			}
 		case rel == peopleFile:
@@ -643,8 +643,8 @@ func (p *Planner) Reconcile(rels []string) bool {
 	return changed
 }
 
-// MemoryDocs — всё, что записано во временном режиме (без папки): при выборе папки
-// это переносится в неё, а не теряется.
+// MemoryDocs returns everything written in temporary mode (no folder): when a folder
+// is chosen, this is moved into it instead of being lost.
 func (p *Planner) MemoryDocs() map[string][]byte {
 	out := make(map[string][]byte, len(p.mem))
 	for k, v := range p.mem {

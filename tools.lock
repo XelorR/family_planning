@@ -1,10 +1,10 @@
-# Зафиксированные версии внешних инструментов.
-# Формат: имя|версия|URL|sha256
-#   - файлы: пустой sha256 = «ещё не закреплено», ./build.sh откажется качать;
-#   - go-модули (URL = go-module): целостность проверяет сам Go по go.sum и sum.golang.org,
-#     пустая версия = «ещё не закреплено»;
-#   - пакеты Android SDK (URL = sdkmanager): sdkmanager сам сверяет их с подписанным манифестом Google.
-# Закрепить всё: ./build.sh --pin  → проверить diff → закоммитить tools.lock, go.mod, go.sum.
+# Pinned versions of external tools.
+# Format: name|version|URL|sha256
+#   - files: an empty sha256 means "not pinned yet", ./build.sh refuses to download;
+#   - go modules (URL = go-module): Go itself verifies integrity via go.sum and sum.golang.org,
+#     an empty version means "not pinned yet";
+#   - Android SDK packages (URL = sdkmanager): sdkmanager verifies them against Google's signed manifest.
+# Pin everything: ./build.sh --pin  → review the diff → commit tools.lock, go.mod, go.sum.
 go-linux-amd64|1.27.5|https://go.dev/dl/go1.27.5.linux-amd64.tar.gz|174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 go-linux-arm64|1.27.5|https://go.dev/dl/go1.27.5.linux-arm64.tar.gz|
 go-linux-ppc64le|1.27.5|https://go.dev/dl/go1.27.5.linux-ppc64le.tar.gz|

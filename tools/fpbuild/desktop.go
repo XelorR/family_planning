@@ -15,7 +15,7 @@ import (
 
 // ================================================================ Linux
 
-// Папка сборки Linux: build/linux-<arch>/FamilyPlanner — то же содержимое, что в .tar.gz.
+// Linux build folder: build/linux-<arch>/FamilyPlanner, the same content as the .tar.gz.
 func (b *Build) linuxStage(t Target) string {
 	return filepath.Join(b.BuildDir, "linux-"+t.Arch, "FamilyPlanner")
 }
@@ -32,7 +32,7 @@ func (b *Build) buildLinux(t Target) (string, error) {
 	} else {
 		eng := b.containerFor(t)
 		if eng == "" {
-			return "", skip("Linux %s собирается на Linux %s или в контейнере: установите podman или docker", t.Arch, t.Arch)
+			return "", skip("Linux %s is built on Linux %s or in a container: install podman or docker", t.Arch, t.Arch)
 		}
 		if err := b.linuxContainer(t, stage, eng); err != nil {
 			return "", err
@@ -51,10 +51,10 @@ func (b *Build) buildLinux(t Target) (string, error) {
 }
 
 func (b *Build) linuxNative(t Target, stage string) error {
-	logf("go build (Linux %s: Wayland + X11; Vulkan, при его отсутствии — OpenGL ES)", t.Arch)
+	logf("go build (Linux %s: Wayland + X11; Vulkan, falling back to OpenGL ES)", t.Arch)
 	blog := filepath.Join(filepath.Dir(stage), "go-build.log")
 	lf, _ := os.Create(blog)
-	// app.ID — Wayland app_id: по нему окружение находит .desktop и значок окна
+	// app.ID is the Wayland app_id: the desktop uses it to find the .desktop file and the window icon
 	err := run(cmdOpt{dir: b.Root, env: []string{"CGO_ENABLED=1"}, out: lf}, "go", "build", "-trimpath",
 		"-ldflags", b.ldflags()+" -X gioui.org/app.ID="+appID, "-o", filepath.Join(stage, binName), "./cmd/familyplanner")
 	lf.Close()
@@ -88,9 +88,9 @@ func (b *Build) linuxNative(t Target, stage string) error {
 			}
 		}
 		sort.Strings(list)
-		return fail("сборке Gio не хватает модулей pkg-config: %s. Установите: %s", strings.Join(list, " "), installCmd(pm, hint))
+		return fail("the Gio build is missing pkg-config modules: %s. Install: %s", strings.Join(list, " "), installCmd(pm, hint))
 	}
-	return fail("go build для Linux не удался (см. %s)", rel(b.Root, blog))
+	return fail("go build for Linux failed (see %s)", rel(b.Root, blog))
 }
 
 func rel(root, p string) string {
@@ -100,14 +100,14 @@ func rel(root, p string) string {
 	return p
 }
 
-// linuxContainer — сборка в Debian с кросс-компилятором (multiarch): без эмуляции,
-// поэтому быстро и одинаково на Linux, macOS и Windows (Docker Desktop / Podman).
+// linuxContainer builds in Debian with a cross compiler (multiarch): no emulation,
+// so it is fast and identical on Linux, macOS and Windows (Docker Desktop / Podman).
 func (b *Build) linuxContainer(t Target, stage, eng string) error {
 	img, err := b.containerImage(eng)
 	if err != nil {
 		return err
 	}
-	// Go внутри контейнера — linux той же архитектуры, что и движок контейнеров.
+	// Go inside the container is linux of the same architecture as the container engine.
 	carch := runtime.GOARCH
 	name := "go-linux-" + carch
 	e, err := b.lock.must(name)
@@ -126,9 +126,9 @@ func (b *Build) linuxContainer(t Target, stage, eng string) error {
 		}
 		os.WriteFile(filepath.Join(goDir, ".fp-ok"), nil, 0o644)
 	}
-	// модули качаются здесь (с проверкой по go.sum), контейнер работает без сети для Go
+	// modules are downloaded here (verified against go.sum); in the container Go runs without network
 	if err := run(cmdOpt{dir: b.Root}, "go", "mod", "download"); err != nil {
-		return fail("go mod download не удался")
+		return fail("go mod download failed")
 	}
 	rGo, _ := filepath.Rel(b.Root, goDir)
 	rStage, _ := filepath.Rel(b.Root, stage)
@@ -136,7 +136,7 @@ func (b *Build) linuxContainer(t Target, stage, eng string) error {
 	if runtime.GOOS == "linux" {
 		uid, gid = strconv.Itoa(os.Getuid()), strconv.Itoa(os.Getgid())
 	}
-	logf("%s: Linux %s в контейнере %s (Debian multiarch, кросс-компилятор)", eng, t.Arch, img)
+	logf("%s: Linux %s in container %s (Debian multiarch, cross compiler)", eng, t.Arch, img)
 	return run(cmdOpt{}, eng, "run", "--rm", "--platform", "linux/"+carch,
 		"-v", b.Root+":/src", "-w", "/src",
 		"-e", "FP_GOROOT=/src/"+filepath.ToSlash(rGo), "-e", "FP_OUT=/src/"+filepath.ToSlash(rStage)+"/"+binName,
@@ -144,7 +144,7 @@ func (b *Build) linuxContainer(t Target, stage, eng string) error {
 		img, "bash", "/src/packaging/linux/container-build.sh", t.Arch)
 }
 
-// linuxFiles — ярлык, значки, метаданные AppStream и установщик ярлыка.
+// linuxFiles: the launcher, icons, AppStream metadata and the launcher installer.
 func (b *Build) linuxFiles(stage string) error {
 	if err := copyTree(filepath.Join(b.Root, "assets", "icon", "hicolor"), filepath.Join(stage, "icons")); err != nil {
 		return err
@@ -175,7 +175,7 @@ func (b *Build) metainfo() ([]byte, error) {
 	return []byte(strings.ReplaceAll(string(m), "@VERSION@", b.Version)), nil
 }
 
-// tarGz — воспроизводимый архив: упорядоченные имена, фиксированное время, владелец root.
+// tarGz is a reproducible archive: sorted names, fixed time, root owner.
 func tarGz(base, dir, out string) error {
 	f, err := os.Create(out)
 	if err != nil {
@@ -234,12 +234,12 @@ func (b *Build) buildWindows(t Target) (string, error) {
 	dir := filepath.Join(b.BuildDir, "windows-"+t.Arch)
 	os.RemoveAll(dir)
 	os.MkdirAll(dir, 0o755)
-	logf("gogio (Windows %s: чистый Go без cgo, значок и манифест DPI встраиваются)", t.Arch)
-	exePath := filepath.Join(dir, "FamilyPlanner.exe") // имя без точек: см. cleanSyso
+	logf("gogio (Windows %s: pure Go without cgo; the icon and DPI manifest are embedded)", t.Arch)
+	exePath := filepath.Join(dir, "FamilyPlanner.exe") // a name without dots: see cleanSyso
 	if err := run(cmdOpt{dir: b.Root}, b.gogio, "-target", "windows", "-arch", t.Arch, "-appid", appID,
 		"-icon", filepath.Join(b.Root, "assets", "icon", "appicon.png"), "-ldflags", b.ldflags(),
 		"-o", exePath, "./cmd/familyplanner"); err != nil {
-		return "", fail("gogio для Windows не удался")
+		return "", fail("gogio for Windows failed")
 	}
 	b.out[t.String()] = exePath
 	os.MkdirAll(b.Dist, 0o755)
@@ -253,10 +253,10 @@ var macArch = map[string]string{"arm64": "arm64", "amd64": "x86_64"}
 
 func (b *Build) buildMacOS(t Target) (string, error) {
 	if runtime.GOOS != "darwin" {
-		return "", skip("macOS собирается только на Mac (нужны Xcode Command Line Tools)")
+		return "", skip("macOS is built only on a Mac (Xcode Command Line Tools are required)")
 	}
 	if _, err := output(cmdOpt{}, "xcode-select", "-p"); err != nil {
-		return "", fail("нет Xcode Command Line Tools. Установите: xcode-select --install")
+		return "", fail("Xcode Command Line Tools are missing. Install: xcode-select --install")
 	}
 	if err := b.ensureGogio(); err != nil {
 		return "", err
@@ -267,15 +267,15 @@ func (b *Build) buildMacOS(t Target) (string, error) {
 	os.MkdirAll(dir, 0o755)
 	app := filepath.Join(dir, "FamilyPlanner.app")
 	a := macArch[t.Arch]
-	// cgo под «чужую» архитектуру Mac: clang умеет обе, достаточно -arch.
+	// cgo for the "other" Mac architecture: clang handles both, -arch is enough.
 	env := []string{"CGO_ENABLED=1", "CC=xcrun clang -arch " + a, "CGO_CFLAGS=-arch " + a, "CGO_LDFLAGS=-arch " + a, "MACOSX_DEPLOYMENT_TARGET=11.0"}
 	logf("gogio (macOS %s → FamilyPlanner.app)", t.Arch)
 	if err := run(cmdOpt{dir: b.Root, env: env}, b.gogio, "-target", "macos", "-arch", t.Arch, "-appid", appID,
 		"-icon", filepath.Join(b.Root, "assets", "icon", "appicon.png"), "-ldflags", b.ldflags(),
 		"-o", app, "./cmd/familyplanner"); err != nil {
-		return "", fail("gogio для macOS не удался")
+		return "", fail("gogio for macOS failed")
 	}
-	// Apple Silicon не запускает неподписанный код: минимум — подпись ad-hoc.
+	// Apple Silicon does not run unsigned code: at minimum an ad-hoc signature.
 	id := os.Getenv("FP_MACOS_SIGN_IDENTITY")
 	if id == "" {
 		id = "-"
@@ -285,29 +285,29 @@ func (b *Build) buildMacOS(t Target) (string, error) {
 		args = append(args, "--options", "runtime", "--timestamp")
 	}
 	if err := run(cmdOpt{}, "codesign", append(args, app)...); err != nil {
-		return "", fail("codesign не удался")
+		return "", fail("codesign failed")
 	}
 	b.out[t.String()] = app
 	os.MkdirAll(b.Dist, 0o755)
 	out := filepath.Join(b.Dist, b.distName(t, ".zip"))
 	os.Remove(out)
-	// ditto сохраняет атрибуты и подпись пакета .app
+	// ditto preserves attributes and the .app bundle signature
 	if err := run(cmdOpt{}, "ditto", "-c", "-k", "--keepParent", app, out); err != nil {
 		return "", err
 	}
 	return out, nil
 }
 
-// ================================================================ сервер синхронизации
+// ================================================================ sync server
 
-// buildServer — fpsync-server: чистый Go без cgo, собирается на любой машине.
+// buildServer builds fpsync-server: pure Go without cgo, it builds on any machine.
 func (b *Build) buildServer(t Target) (string, error) {
 	os.MkdirAll(b.Dist, 0o755)
 	out := filepath.Join(b.Dist, "fpsync-server-"+b.Version+"-linux-"+archLabel[t.Arch])
-	logf("go build fpsync-server (Linux %s, без cgo)", t.Arch)
+	logf("go build fpsync-server (Linux %s, no cgo)", t.Arch)
 	if err := run(cmdOpt{dir: b.Root, env: []string{"CGO_ENABLED=0", "GOOS=linux", "GOARCH=" + t.Arch}}, "go", "build", "-trimpath",
 		"-ldflags", b.ldflags(), "-o", out, "./cmd/fpsync-server"); err != nil {
-		return "", fail("go build fpsync-server не удался")
+		return "", fail("go build fpsync-server failed")
 	}
 	return out, nil
 }

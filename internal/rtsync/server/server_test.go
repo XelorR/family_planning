@@ -24,7 +24,7 @@ func req(t *testing.T, h http.Handler, method, path, key string, body []byte) *h
 	return w
 }
 
-// stream читает поток до «ready» и возвращает id записей.
+// stream reads the stream up to "ready" and returns the record ids.
 func stream(t *testing.T, srv *httptest.Server, after string) []string {
 	t.Helper()
 	r, _ := http.NewRequest("GET", srv.URL+"/v1/s/"+spaceID+"/stream?after="+after, nil)
@@ -60,13 +60,13 @@ func TestLogSurvivesRestartAndTornTail(t *testing.T) {
 		}
 	}
 	if w := req(t, h, "POST", "/v1/s/"+spaceID+"/ops", "other", []byte{1}); w.Code != http.StatusForbidden {
-		t.Fatal("чужой допуск принят")
+		t.Fatal("foreign access accepted")
 	}
 	if w := req(t, h, "POST", "/v1/s/BAD/ops", "k1", []byte{1}); w.Code != http.StatusForbidden {
-		t.Fatal("плохое имя пространства принято")
+		t.Fatal("bad space name accepted")
 	}
 	s.Close()
-	// обрыв посреди записи: длина есть, данных нет
+	// torn write: the length is present, the data is not
 	f, _ := os.OpenFile(filepath.Join(dir, "spaces", spaceID, "log"), os.O_APPEND|os.O_WRONLY, 0)
 	f.Write([]byte{0, 0, 0, 50, 1, 2})
 	f.Close()
@@ -76,12 +76,12 @@ func TestLogSurvivesRestartAndTornTail(t *testing.T) {
 	hs := httptest.NewServer(s2.Handler())
 	defer hs.Close()
 	if ids := stream(t, hs, "0"); strings.Join(ids, ",") != "1,2,3" {
-		t.Fatalf("после перезапуска: %v", ids)
+		t.Fatalf("after restart: %v", ids)
 	}
 	if ids := stream(t, hs, "2"); strings.Join(ids, ",") != "3" {
 		t.Fatalf("after=2: %v", ids)
 	}
-	if ids := stream(t, hs, "99"); len(ids) != 3 { // устройство помнит больше, чем есть: всё сначала
+	if ids := stream(t, hs, "99"); len(ids) != 3 { // the device remembers more than exists: start over
 		t.Fatalf("after=99: %v", ids)
 	}
 	w := req(t, s2.Handler(), "POST", "/v1/s/"+spaceID+"/ops", "k1", []byte{9})
@@ -95,23 +95,23 @@ func TestLimits(t *testing.T) {
 	defer s.Close()
 	h := s.Handler()
 	if w := req(t, h, "POST", "/v1/s/"+spaceID+"/ops", "k1", make([]byte, 11)); w.Code != http.StatusRequestEntityTooLarge {
-		t.Fatal("большой пакет принят", w.Code)
+		t.Fatal("large packet accepted", w.Code)
 	}
 	for i := 0; i < 2; i++ {
 		req(t, h, "POST", "/v1/s/"+spaceID+"/ops", "k1", make([]byte, 10))
 	}
 	if w := req(t, h, "POST", "/v1/s/"+spaceID+"/ops", "k1", make([]byte, 10)); w.Code != http.StatusInsufficientStorage {
-		t.Fatal("переполнение не замечено", w.Code)
+		t.Fatal("overflow not detected", w.Code)
 	}
 	if w := req(t, h, "POST", "/v1/s/ffffffffffffffffffffffffffffffff/ops", "k1", []byte{1}); w.Code != http.StatusInsufficientStorage {
-		t.Fatal("лимит семей не сработал", w.Code)
+		t.Fatal("family limit did not apply", w.Code)
 	}
 	r := httptest.NewRequest("GET", "/v1/s/"+spaceID+"/stream", nil)
 	r.Header.Set("Authorization", "Bearer wrong")
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if w.Code != http.StatusUnauthorized {
-		t.Fatal("неверный токен принят")
+		t.Fatal("wrong token accepted")
 	}
 	_ = time.Second
 }

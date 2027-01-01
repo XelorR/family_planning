@@ -26,7 +26,7 @@ func check(t *testing.T, name string, p Page, d model.Day, cols []model.PersonID
 			}
 			all += it.Text + "\n"
 			if it.Size < 5 {
-				t.Errorf("%s: слишком мелкий текст %q %.1f", name, it.Text, it.Size)
+				t.Errorf("%s: text too small %q %.1f", name, it.Text, it.Size)
 			}
 		case KPoly:
 			xs, ys = nil, nil
@@ -36,29 +36,29 @@ func check(t *testing.T, name string, p Page, d model.Day, cols []model.PersonID
 		}
 		for _, x := range xs {
 			if x < 5*mm || x > p.W-5*mm {
-				t.Errorf("%s: x=%.1f за полями (%v %q)", name, x, it.Kind, it.Text)
+				t.Errorf("%s: x=%.1f outside the margins (%v %q)", name, x, it.Kind, it.Text)
 			}
 		}
 		for _, y := range ys {
 			if y < 5*mm || y > p.H-5*mm {
-				t.Errorf("%s: y=%.1f за полями (%v %q)", name, y, it.Kind, it.Text)
+				t.Errorf("%s: y=%.1f outside the margins (%v %q)", name, y, it.Kind, it.Text)
 			}
 		}
 	}
 	flat := strings.Join(strings.Fields(all), " ")
 	if !strings.Contains(flat, model.HeaderDate(d.Date)) {
-		t.Errorf("%s: нет даты в заголовке", name)
+		t.Errorf("%s: no date in the header", name)
 	}
 	if blank {
 		if p.Footnotes != 0 {
-			t.Errorf("%s: у пустого шаблона есть сноски", name)
+			t.Errorf("%s: the blank template has footnotes", name)
 		}
 		return
 	}
 	if p.Lost != 0 {
-		t.Errorf("%s: потеряно сносок %d", name, p.Lost)
+		t.Errorf("%s: %d footnotes lost", name, p.Lost)
 	}
-	// Каждое видимое событие напечатано полностью: в блоке или в сноске.
+	// Every visible event is printed in full: in its block or in a footnote.
 	present := map[model.PersonID]bool{}
 	for _, c := range cols {
 		present[c] = true
@@ -71,11 +71,11 @@ func check(t *testing.T, name string, p Page, d model.Day, cols []model.PersonID
 		words := strings.Fields(e.Title + " " + e.Note)
 		for _, w := range words {
 			if vis && !strings.Contains(flat, w) {
-				t.Errorf("%s: слово %q из «%s» не напечатано", name, w, e.Title)
+				t.Errorf("%s: word %q from %q is not printed", name, w, e.Title)
 			}
 		}
 		if !vis && strings.Contains(flat, e.Title) {
-			t.Errorf("%s: напечатано событие отсутствующего: %s", name, e.Title)
+			t.Errorf("%s: an absent member's event is printed: %s", name, e.Title)
 		}
 	}
 }
@@ -85,14 +85,14 @@ func TestSheets(t *testing.T) {
 		d, fam := Sample("2026-12-31", n)
 		for _, o := range []Orientation{Portrait, Landscape} {
 			for _, blank := range []bool{false, true} {
-				name := strings.Join([]string{o.String(), map[bool]string{true: "шаблон", false: "день"}[blank]}, "/")
+				name := strings.Join([]string{o.String(), map[bool]string{true: "template", false: "day"}[blank]}, "/")
 				p := Build(d, fam, grid.DefaultSettings(), d.People, Options{Orientation: o, Blank: blank})
 				if o == Portrait && (p.W != A4W || p.H != A4H) || o == Landscape && (p.W != A4H || p.H != A4W) {
-					t.Fatalf("%s: размер %vx%v", name, p.W, p.H)
+					t.Fatalf("%s: size %vx%v", name, p.W, p.H)
 				}
 				check(t, name, p, d, d.People, blank)
 				if !blank && p.Footnotes == 0 {
-					t.Errorf("%s/%d: ожидались сноски для 15-минутных событий", name, n)
+					t.Errorf("%s/%d: footnotes expected for 15-minute events", name, n)
 				}
 			}
 		}
@@ -101,7 +101,7 @@ func TestSheets(t *testing.T) {
 
 func TestStress(t *testing.T) {
 	d, fam := Sample("2026-12-31", 4)
-	// 60 коротких событий с длинными названиями и полный диапазон суток
+	// 60 short events with long titles and the full 24-hour range
 	for i := 0; i < 60; i++ {
 		d.Events = append(d.Events, model.Event{ID: "s" + string(rune('a'+i%26)) + string(rune('a'+i/26)),
 			Title: "Очень длинное название события номер " + strings.Repeat("ж", i%7+1), Start: i * 20, End: i*20 + 15,
@@ -109,7 +109,7 @@ func TestStress(t *testing.T) {
 	}
 	for _, o := range []Orientation{Portrait, Landscape} {
 		p := Build(d, fam, grid.DefaultSettings(), d.People, Options{Orientation: o})
-		// здесь допустимы потерянные сноски, но лист обязан об этом сказать
+		// lost footnotes are allowed here, but the sheet must say so
 		found := false
 		for _, it := range p.Items {
 			if strings.HasPrefix(it.Text, "Не поместилось сносок") {
@@ -117,9 +117,9 @@ func TestStress(t *testing.T) {
 			}
 		}
 		if p.Lost > 0 != found {
-			t.Errorf("%s: Lost=%d, предупреждение=%v", o, p.Lost, found)
+			t.Errorf("%s: Lost=%d, warning=%v", o, p.Lost, found)
 		}
-		t.Logf("%s: сносок %d, не поместилось %d", o, p.Footnotes, p.Lost)
+		t.Logf("%s: %d footnotes, %d did not fit", o, p.Footnotes, p.Lost)
 	}
 }
 
@@ -127,10 +127,10 @@ func TestExcludedPersonHidden(t *testing.T) {
 	d, fam := Sample("2026-12-31", 4)
 	cols := []model.PersonID{"mama", "son"}
 	p := Build(d, fam, grid.DefaultSettings(), cols, Options{})
-	check(t, "двое из четырёх", p, d, cols, false)
+	check(t, "two of four", p, d, cols, false)
 	for _, it := range p.Items {
 		if it.Text == "Папа" || it.Text == "Аня" {
-			t.Errorf("напечатан отсутствующий участник %q", it.Text)
+			t.Errorf("an absent member is printed: %q", it.Text)
 		}
 	}
 }

@@ -19,7 +19,7 @@ func setup(tr bool) (grid.Layout, model.Day) {
 	return l, d
 }
 
-// pt: точка по (минута, колонка) в нужной ориентации; +половина клетки.
+// pt: a point at (minute, column) in the given orientation, plus half a cell.
 func pt(l grid.Layout, min int, col int) (float32, float32) {
 	t := l.TimePx(min) + l.SlotPx/2
 	p := float32(col)*l.ColPx + l.ColPx/2
@@ -46,8 +46,8 @@ func TestMouseFrameDiagonal(t *testing.T) {
 	for _, tr := range []bool{false, true} {
 		l, d := setup(tr)
 		c := New()
-		x0, y0 := pt(l, 420, 0) // Папа 7:00
-		x1, y1 := pt(l, 465, 1) // Мама 7:45
+		x0, y0 := pt(l, 420, 0) // Dad 7:00
+		x1, y1 := pt(l, 465, 1) // Mom 7:45
 		acts := run(c, l, d, in(Press, Mouse, x0, y0), in(Drag, Mouse, x1, y1), in(Release, Mouse, x1, y1))
 		last := acts[len(acts)-1]
 		if last.Kind != Create || last.Start != 420 || last.End != 480 || !reflect.DeepEqual(last.People, cols[:2]) {
@@ -60,14 +60,14 @@ func TestMouseMoveAndResize(t *testing.T) {
 	for _, tr := range []bool{false, true} {
 		l, d := setup(tr)
 		c := New()
-		x0, y0 := pt(l, 615, 1) // тело события
-		x1, y1 := pt(l, 675, 2) // +1 ч, на колонку правее
+		x0, y0 := pt(l, 615, 1) // event body
+		x1, y1 := pt(l, 675, 2) // +1 h, one column to the right
 		acts := run(c, l, d, in(Press, Mouse, x0, y0), in(Drag, Mouse, x1, y1), in(Release, Mouse, x1, y1))
 		u := acts[len(acts)-1]
 		if u.Kind != Update || u.Event.Start != 660 || u.Event.End != 720 || !reflect.DeepEqual(u.Event.People, []model.PersonID{"son"}) {
 			t.Fatalf("move tr=%v %+v", tr, acts)
 		}
-		// растягивание конца: нажать у нижнего края
+		// resize the end: press near the bottom edge
 		t1 := l.TimePx(660) - 2
 		p := float32(150)
 		bx, by := p, t1
@@ -80,7 +80,7 @@ func TestMouseMoveAndResize(t *testing.T) {
 		if u.Kind != Update || u.Event.Start != 600 || u.Event.End != 720 {
 			t.Fatalf("resize tr=%v %+v", tr, acts)
 		}
-		// растягивание по участникам: правый край части к колонке 3
+		// resize across people: the right edge of the part to column 3
 		hx, hy := pt(l, 630, 1)
 		if tr {
 			hy = 1*l.ColPx + l.ColPx - 3
@@ -126,7 +126,7 @@ func TestTouchSwipeScrollsLongPressFrames(t *testing.T) {
 	}
 	for _, a := range acts {
 		if a.Kind == Create {
-			t.Fatal("свайп создал событие")
+			t.Fatal("a swipe created an event")
 		}
 	}
 	x1, y1 := pt(l, 465, 1)
@@ -150,7 +150,7 @@ func TestTouchEventSelectThenDrag(t *testing.T) {
 	if acts[len(acts)-1].Kind != Update || acts[len(acts)-1].Event.Start != 660 {
 		t.Fatalf("drag selected %+v", acts)
 	}
-	// тап по выделенному — правка названия
+	// tap on the selected event: edit the title
 	acts = run(c, l, d, in(Press, Touch, x, y), in(Release, Touch, x, y))
 	if acts[len(acts)-1].Kind != Rename {
 		t.Fatalf("rename %+v", acts)

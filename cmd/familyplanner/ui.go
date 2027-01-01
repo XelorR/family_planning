@@ -23,7 +23,7 @@ import (
 	"familyplanner/internal/rtsync"
 )
 
-// T, F — короткие имена для перевода строк интерфейса.
+// T and F are short names for translating UI strings.
 var (
 	T = i18n.T
 	F = i18n.F
@@ -38,7 +38,7 @@ const (
 	panelPrint
 )
 
-// naming — открытое поле названия: для нового события по рамке или для переименования.
+// naming is the open title field: for a new event from a frame, or for renaming.
 type naming struct {
 	create bool
 	id     string
@@ -70,17 +70,17 @@ type appUI struct {
 	flashMsg   string
 	flashUntil time.Time
 	asyncMu    sync.Mutex
-	asyncMsg   string // сообщение из фоновой горутины (показать в ближайшем кадре)
+	asyncMsg   string // message from a background goroutine (shown in the next frame)
 
-	// верхняя панель
+	// top bar
 	btnPrev, btnToday, btnNext, btnUndo, btnRedo, btnView, btnPeople, btnSettings, btnPrintTop widget.Clickable
 	presence                                                                                   map[model.PersonID]*widget.Bool
 	chips                                                                                      widget.List
 
-	// нижняя панель
+	// bottom bar
 	btnRename, btnDelete, btnNameOK, btnNameCancel widget.Clickable
 
-	// участники
+	// members
 	personEd    map[model.PersonID]*widget.Editor
 	personArch  map[model.PersonID]*widget.Clickable
 	addEd       widget.Editor
@@ -88,7 +88,7 @@ type appUI struct {
 	panelScroll widget.List
 	btnClose    widget.Clickable
 
-	// настройки
+	// settings
 	folderEd          widget.Editor
 	btnApply, btnPick widget.Clickable
 	startEd, endEd    widget.Editor
@@ -100,18 +100,18 @@ type appUI struct {
 	picked            *string
 	pickErr           string
 	focusFolder       bool
-	// строка «изменения не сохраняются»
+	// the "changes are not saved" line
 	btnNoticePick widget.Clickable
-	// язык
+	// language
 	btnLangAuto, btnLangEN, btnLangRU widget.Clickable
-	// синхронизация через сервер
+	// server synchronization
 	eng                                                    *rtsync.Engine
 	syncEd, familyCodeEd                                   widget.Editor
 	btnSyncConnect, btnSyncCreate, btnSyncOff, btnCopyCode widget.Clickable
 	syncMsg                                                string
 	syncPending                                            []string
 
-	// печать
+	// printing
 	prn printState
 }
 
@@ -136,10 +136,10 @@ func (a *appUI) flash(msg string) {
 	time.AfterFunc(5*time.Second+50*time.Millisecond, a.w.Invalidate)
 }
 
-// flashErr — ошибка планировщика: тексты ошибок — ключи перевода.
+// flashErr shows a planner error: error texts are translation keys.
 func (a *appUI) flashErr(err error) { a.flash(T(err.Error())) }
 
-// asyncFlash — сообщение из фоновой горутины.
+// asyncFlash shows a message from a background goroutine.
 func (a *appUI) asyncFlash(msg string) {
 	a.asyncMu.Lock()
 	a.asyncMsg = msg
@@ -147,7 +147,7 @@ func (a *appUI) asyncFlash(msg string) {
 	a.w.Invalidate()
 }
 
-// ---------------------------------------------------------------- кадр
+// ---------------------------------------------------------------- frame
 
 func (a *appUI) Layout(gtx layout.Context) layout.Dimensions {
 	paint.Fill(gtx.Ops, colWhite)
@@ -167,6 +167,13 @@ func (a *appUI) Layout(gtx layout.Context) layout.Dimensions {
 	}
 
 	narrow := gtx.Constraints.Max.X < gtx.Dp(760)
+	if a.naming != nil {
+		return a.namingLayout(gtx, narrow)
+	}
+	return a.mainLayout(gtx, narrow)
+}
+
+func (a *appUI) mainLayout(gtx layout.Context, narrow bool) layout.Dimensions {
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.topBar(gtx, narrow) }),
 		layout.Rigid(a.storageNotice),
@@ -187,10 +194,65 @@ func (a *appUI) Layout(gtx layout.Context) layout.Dimensions {
 	)
 }
 
+// Heights (dp) for the title-entry layout: below shortWindowDp the rows above the grid
+// are hidden, below minGridDp the grid is hidden too.
+const (
+	shortWindowDp = 480
+	minGridDp     = 96
+)
+
+// namingLayout is the frame layout while an event title is being typed.
+//
+// On a phone the on-screen keyboard takes about half of the window (the window is resized,
+// or on Android 15+ the keyboard arrives as a bottom inset). With the regular vertical Flex
+// the rigid rows above the grid (the two-row top bar, member chips, notices) were laid out
+// first and the title bar got only what was left: it jumped up and was squashed into a thin
+// line. Here the title bar is measured first at its natural height and pinned to the bottom
+// edge, right above the keyboard; the rows above the grid are dropped when the window is
+// short, and the grid gets whatever space remains.
+func (a *appUI) namingLayout(gtx layout.Context, narrow bool) layout.Dimensions {
+	full := gtx.Constraints.Max
+	bgtx := gtx
+	bgtx.Constraints = layout.Constraints{Min: image.Pt(full.X, 0), Max: full}
+	bar := record(bgtx, a.nameBar)
+	if a.naming == nil {
+		// Saved or cancelled while handling this frame's events: draw the regular frame.
+		return a.mainLayout(gtx, narrow)
+	}
+	barH := bar.dims.Size.Y
+	if barH > full.Y {
+		barH = full.Y
+	}
+	rest := full.Y - barH
+	var children []layout.FlexChild
+	if rest >= gtx.Dp(shortWindowDp) {
+		children = append(children,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.topBar(gtx, narrow) }),
+			layout.Rigid(a.storageNotice),
+			layout.Rigid(a.peopleChips),
+			layout.Rigid(a.banner),
+		)
+	}
+	children = append(children, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+		if gtx.Constraints.Max.Y < gtx.Dp(minGridDp) {
+			return layout.Dimensions{Size: gtx.Constraints.Max}
+		}
+		return a.grid.Layout(gtx, a)
+	}))
+	top := gtx
+	top.Constraints = layout.Constraints{Min: image.Pt(full.X, rest), Max: image.Pt(full.X, rest)}
+	layout.Flex{Axis: layout.Vertical}.Layout(top, children...)
+
+	off := op.Offset(image.Pt(0, rest)).Push(gtx.Ops)
+	bar.call.Add(gtx.Ops)
+	off.Pop()
+	return layout.Dimensions{Size: full}
+}
+
 func (a *appUI) processExternal() {
 	a.extPending = append(a.extPending, a.watch.take()...)
 	if len(a.extPending) == 0 || a.grid.ctl.Active() || a.naming != nil {
-		return // не перезагружаем день посреди жеста или ввода названия
+		return // do not reload the day in the middle of a gesture or title entry
 	}
 	paths := a.extPending
 	a.extPending = nil
@@ -210,7 +272,7 @@ func (a *appUI) openDay(date string) {
 	a.dayOpened = true
 }
 
-// ---------------------------------------------------------------- клавиатура
+// ---------------------------------------------------------------- keyboard
 
 func (a *appUI) handleKeys(gtx layout.Context) {
 	for {
@@ -304,7 +366,7 @@ func (a *appUI) deleteSelected() {
 	a.selected = ""
 }
 
-// ---------------------------------------------------------------- название события
+// ---------------------------------------------------------------- event title
 
 func (a *appUI) startNaming(n *naming) {
 	a.naming = n
@@ -325,7 +387,7 @@ func (a *appUI) startRename(id string) {
 	a.selected = id
 	a.naming = &naming{id: id}
 	a.nameEd.SetText(a.pl.Day.Events[i].Title)
-	a.nameEd.SetCaret(a.nameEd.Len(), 0) // выделить всё
+	a.nameEd.SetCaret(a.nameEd.Len(), 0) // select all
 	a.focusName = true
 }
 
@@ -338,7 +400,7 @@ func (a *appUI) commitNaming(title string) {
 	a.naming = nil
 	title = strings.TrimSpace(title)
 	if n == nil || title == "" {
-		return // пустое название — как отмена
+		return // an empty title acts as cancel
 	}
 	if n.create {
 		id, err := a.pl.CreateEvent(title, n.start, n.end, n.people)
@@ -360,7 +422,7 @@ func (a *appUI) commitNaming(title string) {
 	}
 }
 
-// ---------------------------------------------------------------- верхняя панель
+// ---------------------------------------------------------------- top bar
 
 func (a *appUI) handleTopButtons(gtx layout.Context) {
 	if a.btnPrev.Clicked(gtx) {
@@ -398,7 +460,7 @@ func (a *appUI) togglePanel(p panelKind) {
 	a.cancelNaming()
 	if p == panelPrint {
 		a.prn.mu.Lock()
-		a.prn.status = "" // старое «PDF сохранён» не нужно при новом открытии
+		a.prn.status = "" // a stale "PDF saved" is not needed when reopening
 		a.prn.mu.Unlock()
 	}
 	if a.panel == p {
@@ -480,7 +542,7 @@ func (a *appUI) topBar(gtx layout.Context, narrow bool) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(nav),
 				layout.Rigid(layout.Spacer{Height: 6}.Layout),
-				// в одну строку на телефоне не помещается: «Настройки» уезжали за край
+				// one row does not fit on a phone: "Settings" used to run off the edge
 				layout.Rigid(row(history)),
 				layout.Rigid(layout.Spacer{Height: 4}.Layout),
 				layout.Rigid(row(panels)),
@@ -490,7 +552,7 @@ func (a *appUI) topBar(gtx layout.Context, narrow bool) layout.Dimensions {
 	})
 }
 
-// peopleChips — отметки «кто сегодня участвует».
+// peopleChips are the "who takes part today" checkboxes.
 func (a *appUI) peopleChips(gtx layout.Context) layout.Dimensions {
 	var ids []model.PersonID
 	for _, p := range a.pl.Family.People {
@@ -520,7 +582,7 @@ func (a *appUI) peopleChips(gtx layout.Context) layout.Dimensions {
 	})
 }
 
-// banner — предупреждения: только чтение, ошибки, отсутствие папки.
+// banner shows warnings: read-only, errors, missing folder.
 func (a *appUI) banner(gtx layout.Context) layout.Dimensions {
 	var msg string
 	switch {
@@ -548,7 +610,7 @@ func (a *appUI) banner(gtx layout.Context) layout.Dimensions {
 	})
 }
 
-// ---------------------------------------------------------------- нижняя панель
+// ---------------------------------------------------------------- bottom bar
 
 func (a *appUI) bottomBar(gtx layout.Context) layout.Dimensions {
 	switch {
@@ -677,12 +739,16 @@ func (a *appUI) editorBox(gtx layout.Context, ed *widget.Editor, hint string) la
 		return layout.Inset{Top: 8, Bottom: 8, Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			e := material.Editor(a.th, ed, hint)
 			e.TextSize = 15
+			// Reserve at least one line so the field never collapses into a border-only strip.
+			if min := gtx.Sp(e.TextSize * 1.4); gtx.Constraints.Min.Y < min && gtx.Constraints.Max.Y >= min {
+				gtx.Constraints.Min.Y = min
+			}
 			return e.Layout(gtx)
 		})
 	})
 }
 
-// ---------------------------------------------------------------- панель «Участники»
+// ---------------------------------------------------------------- Members panel
 
 func (a *appUI) peoplePanel(gtx layout.Context) layout.Dimensions {
 	for {
@@ -808,11 +874,11 @@ func (a *appUI) processPick() {
 	}
 }
 
-// ---------------------------------------------------------------- общие элементы панелей
+// ---------------------------------------------------------------- shared panel elements
 
 func (a *appUI) panelList(gtx layout.Context, rows []layout.Widget) layout.Dimensions {
-	// Панель занимает всё окно; текст — колонкой не шире 880 dp по центру, чтобы строки
-	// на широком мониторе не растягивались до нечитаемой длины.
+	// The panel fills the window; text is a centered column no wider than 880 dp so that lines
+	// do not stretch to an unreadable length on a wide monitor.
 	full := gtx.Constraints.Max
 	w := full.X - gtx.Dp(32)
 	if max := gtx.Dp(880); w > max {

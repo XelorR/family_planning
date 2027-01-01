@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Значок «Семейного планировщика»: календарь и четыре фигурки семьи.
+"""Family Planner icon: a calendar and four family figures.
 
-Исходник — этот скрипт (рисует SVG). Готовые PNG лежат в репозитории, поэтому
-build.sh не нужен ни Python, ни cairosvg. Перегенерировать после правки:
-    python3 assets/icon/make_icons.py      (нужны cairosvg и Pillow)
+The source is this script (it draws an SVG). The finished PNGs are committed, so
+build.sh needs neither Python nor cairosvg. Regenerate after editing:
+    python3 assets/icon/make_icons.py      (requires cairosvg and Pillow)
 """
 import os
 import cairosvg
@@ -11,21 +11,21 @@ from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-BG = '#5F4BA0'          # фиолетовый Focus Design
-HEADER = '#F2B544'      # «обложка» календаря
-NAVY = '#17365D'        # кольца и папа
-FIGS = [  # cx, ширина тела, y головы, радиус головы, верх тела, цвет
-    (300, 150, 560, 54, 626, NAVY),       # папа
-    (457, 150, 560, 54, 626, '#7E6BC4'),  # мама
-    (604, 118, 640, 42, 692, '#2E9C8A'),  # сын
-    (732, 118, 640, 42, 692, '#E2725B'),  # дочь
+BG = '#5F4BA0'          # Focus Design purple
+HEADER = '#F2B544'      # calendar "cover"
+NAVY = '#17365D'        # rings and dad
+FIGS = [  # cx, body width, head y, head radius, body top, color
+    (300, 150, 560, 54, 626, NAVY),       # dad
+    (457, 150, 560, 54, 626, '#7E6BC4'),  # mom
+    (604, 118, 640, 42, 692, '#2E9C8A'),  # son
+    (732, 118, 640, 42, 692, '#E2725B'),  # daughter
 ]
 
 
 def calendar(tx, ty, s, mono=False):
     o = [f'<g transform="translate({tx:.1f} {ty:.1f}) scale({s})">',
          '<defs><clipPath id="page"><rect x="200" y="240" width="624" height="600" rx="72"/></clipPath></defs>']
-    if mono:  # Android 13+: тематический значок — одна заливка, форма по прозрачности
+    if mono:  # Android 13+: themed icon, a single fill, shape by transparency
         o.append('<path fill="#FFF" fill-rule="evenodd" d="M272 240h480a72 72 0 0 1 72 72v456a72 72 0 0 1-72 72H272'
                  'a72 72 0 0 1-72-72V312a72 72 0 0 1 72-72z M248 420v348a24 24 0 0 0 24 24h480a24 24 0 0 0 24-24V420z"/>')
         o.append('<g fill="#FFF" clip-path="url(#page)">')
@@ -57,14 +57,14 @@ def png(svgtext, path, size):
 
 full = svg(f'<rect width="1024" height="1024" rx="224" fill="{BG}"/>' + calendar(0, -12, 1))
 roundv = svg(f'<circle cx="512" cy="512" r="512" fill="{BG}"/>' + calendar(512 * 0.12, 512 * 0.12 - 10, 0.88))
-s = 0.66  # адаптивный значок: слой 108 dp, безопасная зона — круг 66 dp по центру
+s = 0.66  # adaptive icon: 108 dp layer, the safe zone is a centered 66 dp circle
 fg = svg(calendar(512 * (1 - s), 512 * (1 - s) - 8 * s, s))
 mono = svg(calendar(512 * (1 - s), 512 * (1 - s) - 8 * s, s, mono=True))
 
 open(os.path.join(HERE, 'appicon.svg'), 'w').write(full)
-png(full, os.path.join(HERE, 'appicon.png'), 1024)          # Windows (gogio -icon) и общий исходник
+png(full, os.path.join(HERE, 'appicon.png'), 1024)          # Windows (gogio -icon) and the shared source
 
-# Linux: hicolor для .desktop
+# Linux: hicolor for .desktop
 for sz in (16, 24, 32, 48, 64, 128, 256, 512):
     png(full, os.path.join(HERE, 'hicolor', f'{sz}x{sz}', 'apps', 'app.familyplanner.png'), sz)
 
@@ -88,13 +88,13 @@ for n in ('ic_launcher.xml', 'ic_launcher_round.xml'):
 open(os.path.join(res, 'values', 'ic_launcher_colors.xml'), 'w').write(
     f'<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">{BG}</color>\n</resources>\n')
 
-# контрольный лист для глаз (не входит в сборку)
+# a visual check sheet (not part of the build)
 if os.environ.get('ICON_PREVIEW'):
     big = Image.open(os.path.join(HERE, 'appicon.png')).convert('RGBA')
     sheet = Image.new('RGBA', (1024 + 560 * 2, 1024), 'white')
     sheet.alpha_composite(big, (0, 0))
     mask = Image.new('L', (432, 432), 0)
-    ImageDraw.Draw(mask).ellipse((72, 72, 360, 360), fill=255)  # видимая часть ≈ 72 dp из 108
+    ImageDraw.Draw(mask).ellipse((72, 72, 360, 360), fill=255)  # visible part ≈ 72 dp of 108
     for i, (layer, bgc) in enumerate((('ic_launcher_foreground.png', BG), ('ic_launcher_monochrome.png', '#3A4A5A'))):
         f = Image.open(os.path.join(res, 'mipmap-xxxhdpi', layer)).convert('RGBA')
         b = Image.new('RGBA', (432, 432), bgc); b.alpha_composite(f)

@@ -1,9 +1,9 @@
-// Package store — доступ к папке данных: безопасные относительные пути,
-// атомарная запись и обнаружение внешних изменений (опросом, без зависимостей).
+// Package store gives access to the data folder: safe relative paths,
+// atomic writes and detection of external changes (by polling, no dependencies).
 //
-// Опрос выбран вместо inotify/ReadDirectoryChangesW сознательно: он одинаково
-// работает на Linux, Windows и Android (где inotify через FUSE теряет чужие
-// изменения), а для папки на ~1000 небольших файлов стоит пару миллисекунд.
+// Polling is chosen over inotify/ReadDirectoryChangesW on purpose: it works the same
+// on Linux, Windows and Android (where inotify over FUSE misses other apps'
+// changes), and for a folder of ~1000 small files it costs a couple of milliseconds.
 package store
 
 import (
@@ -20,16 +20,16 @@ import (
 	"familyplanner/internal/i18n"
 )
 
-// TmpPrefix — префикс временных файлов атомарной записи. Для Syncthing: (?d)~fp-*.tmp в .stignore.
+// TmpPrefix is the prefix of atomic-write temp files. For Syncthing: (?d)~fp-*.tmp in .stignore.
 const TmpPrefix = "~fp-"
 
-// ErrBadPath — путь вне папки данных (ошибка программы или подделанные данные).
+// ErrBadPath is a path outside the data folder (a program bug or forged data).
 var ErrBadPath = errors.New("invalid path")
 
-// Store — корень папки данных.
+// Store is the root of the data folder.
 type Store struct{ Root string }
 
-// Open проверяет, что папка существует и в неё можно писать.
+// Open checks that the folder exists and is writable.
 func Open(root string) (*Store, error) {
 	s, err := OpenFast(root)
 	if err != nil {
@@ -41,8 +41,8 @@ func Open(root string) (*Store, error) {
 	return s, nil
 }
 
-// OpenFast — только проверка, что это папка (один stat). Для холодного старта:
-// пробная запись с fsync на телефоне стоит десятки миллисекунд, её делает Probe в фоне.
+// OpenFast only checks that it is a folder (one stat). For cold start: a probe
+// write with fsync costs tens of milliseconds on a phone, so Probe does it in the background.
 func OpenFast(root string) (*Store, error) {
 	root = filepath.Clean(strings.TrimSpace(root))
 	if root == "" || root == "." {
@@ -58,7 +58,7 @@ func OpenFast(root string) (*Store, error) {
 	return &Store{Root: root}, nil
 }
 
-// Probe проверяет право записи пробным файлом.
+// Probe checks write permission with a probe file.
 func (s *Store) Probe() error {
 	probe := filepath.Join(s.Root, ".fp-write-probe")
 	if err := WriteFileAtomic(probe, []byte("ok")); err != nil {
@@ -68,8 +68,8 @@ func (s *Store) Probe() error {
 	return nil
 }
 
-// Resolve превращает относительный путь вида "days/2026-12-31.json" в абсолютный
-// внутри корня. Абсолютные пути, "..", "." и пустые сегменты запрещены.
+// Resolve turns a relative path like "days/2026-12-31.json" into an absolute one
+// inside the root. Absolute paths, "..", "." and empty segments are rejected.
 func (s *Store) Resolve(rel string) (string, error) {
 	if rel == "" || strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, `\`) || filepath.VolumeName(rel) != "" {
 		return "", fmt.Errorf("%w: %q", ErrBadPath, rel)
@@ -83,7 +83,7 @@ func (s *Store) Resolve(rel string) (string, error) {
 	return filepath.Join(append([]string{s.Root}, parts...)...), nil
 }
 
-// Read возвращает содержимое или (nil, false, nil), если файла нет.
+// Read returns the content, or (nil, false, nil) if the file does not exist.
 func (s *Store) Read(rel string) ([]byte, bool, error) {
 	p, err := s.Resolve(rel)
 	if err != nil {
@@ -96,7 +96,7 @@ func (s *Store) Read(rel string) ([]byte, bool, error) {
 	return b, err == nil, err
 }
 
-// Write записывает файл атомарно, создавая промежуточные папки.
+// Write writes a file atomically, creating intermediate folders.
 func (s *Store) Write(rel string, data []byte) error {
 	p, err := s.Resolve(rel)
 	if err != nil {
@@ -108,7 +108,7 @@ func (s *Store) Write(rel string, data []byte) error {
 	return WriteFileAtomic(p, data)
 }
 
-// Entry — элемент списка папки.
+// Entry is a folder listing item.
 type Entry struct {
 	Name  string
 	Dir   bool
@@ -116,7 +116,7 @@ type Entry struct {
 	MTime time.Time
 }
 
-// List перечисляет папку (rel == "" — корень). Нет папки — пустой список.
+// List lists a folder (rel == "" is the root). A missing folder gives an empty list.
 func (s *Store) List(rel string) ([]Entry, error) {
 	dir := s.Root
 	if rel != "" {
@@ -139,15 +139,15 @@ func (s *Store) List(rel string) ([]Entry, error) {
 		}
 		info, err := de.Info()
 		if err != nil {
-			continue // исчез между ReadDir и Info
+			continue // vanished between ReadDir and Info
 		}
 		out = append(out, Entry{Name: de.Name(), Dir: de.IsDir(), Size: info.Size(), MTime: info.ModTime()})
 	}
 	return out, nil
 }
 
-// WriteFileAtomic: временный файл в той же папке → fsync → rename поверх.
-// Читатель видит либо старую, либо новую версию целиком.
+// WriteFileAtomic: temp file in the same folder → fsync → rename over the target.
+// A reader sees either the old or the new version in full.
 func WriteFileAtomic(path string, data []byte) error {
 	dir, base := filepath.Split(path)
 	if dir == "" {
@@ -171,7 +171,7 @@ func WriteFileAtomic(path string, data []byte) error {
 	}
 	for i := 0; ; i++ {
 		err = os.Rename(tmp, path)
-		// Windows: файл может быть кратко открыт синхронизатором или антивирусом.
+		// Windows: the file may be briefly held open by a sync client or an antivirus.
 		if err == nil || runtime.GOOS != "windows" || i >= 6 {
 			break
 		}
@@ -182,7 +182,7 @@ func WriteFileAtomic(path string, data []byte) error {
 		return err
 	}
 	if runtime.GOOS != "windows" {
-		if d, err := os.Open(dir); err == nil { // фиксируем саму запись в каталоге
+		if d, err := os.Open(dir); err == nil { // persist the directory entry itself
 			_ = d.Sync()
 			d.Close()
 		}
@@ -190,7 +190,7 @@ func WriteFileAtomic(path string, data []byte) error {
 	return nil
 }
 
-// Snapshot — отпечаток папки (корень и подпапки первого уровня) для обнаружения изменений.
+// Snapshot is a fingerprint of the folder (root and first-level subfolders) for change detection.
 type Snapshot map[string]Stamp
 
 type Stamp struct {
@@ -198,7 +198,7 @@ type Stamp struct {
 	MTime int64
 }
 
-// Scan снимает отпечаток корня и его непосредственных подпапок (кроме скрытых).
+// Scan fingerprints the root and its immediate subfolders (except hidden ones).
 func (s *Store) Scan() (Snapshot, error) {
 	snap := Snapshot{}
 	top, err := s.List("")
@@ -211,7 +211,7 @@ func (s *Store) Scan() (Snapshot, error) {
 			continue
 		}
 		if strings.HasPrefix(e.Name, ".") {
-			continue // .stfolder, .stversions и т. п.
+			continue // .stfolder, .stversions and the like
 		}
 		sub, err := s.List(e.Name)
 		if err != nil {
@@ -226,7 +226,7 @@ func (s *Store) Scan() (Snapshot, error) {
 	return snap, nil
 }
 
-// Diff возвращает отсортированный список путей, которые появились, исчезли или изменились.
+// Diff returns a sorted list of paths that appeared, disappeared or changed.
 func Diff(old, cur Snapshot) []string {
 	var out []string
 	for k, v := range cur {

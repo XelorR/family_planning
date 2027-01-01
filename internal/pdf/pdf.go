@@ -1,9 +1,9 @@
-// Package pdf — запись печатного листа (sheet.Page) в PDF 1.4.
+// Package pdf writes a printed sheet (sheet.Page) as PDF 1.4.
 //
-// Шрифты встраиваются подмножеством (только нужные глифы) как CIDFontType2 с
-// таблицей ToUnicode — кириллица отображается и копируется одинаково в любой
-// программе просмотра. Значки — векторные линии. Файл детерминирован: одинаковые
-// данные дают байт-в-байт одинаковый PDF на Linux, Windows и Android.
+// Fonts are embedded as subsets (only the glyphs in use) as CIDFontType2 with a
+// ToUnicode table, so Cyrillic displays and copies the same way in any PDF
+// viewer. Icons are vector lines. Output is deterministic: identical data
+// gives a byte-for-byte identical PDF on Linux, Windows and Android.
 package pdf
 
 import (
@@ -32,7 +32,7 @@ func (w *writer) obj(body string) int {
 	return n
 }
 
-// reserve — номер объекта, который будет записан позже.
+// reserve returns the number of an object that will be written later.
 func (w *writer) reserve() int {
 	w.offsets = append(w.offsets, -1)
 	return len(w.offsets)
@@ -90,7 +90,7 @@ func (u *fontUse) encode(s string) string {
 	return b.String()
 }
 
-// Write строит PDF из листа. title — заголовок документа (свойства файла).
+// Write builds a PDF from a sheet. title is the document title (file properties).
 func Write(p sheet.Page, title string) ([]byte, error) {
 	reg, bold, err := sheet.Fonts()
 	if err != nil {
@@ -200,7 +200,7 @@ func Write(p sheet.Page, title string) ([]byte, error) {
 	return w.buf.Bytes(), nil
 }
 
-// textString — строка PDF в UTF-16BE с BOM.
+// textString is a PDF string in UTF-16BE with a BOM.
 func textString(s string) string {
 	var b strings.Builder
 	b.WriteString("<FEFF")
@@ -219,7 +219,7 @@ func writeFont(w *writer, u *fontUse) int {
 		gids = append(gids, int(g))
 	}
 	sort.Ints(gids)
-	// метка подмножества: шесть заглавных букв от набора глифов (детерминированно)
+	// subset tag: six capital letters derived from the glyph set (deterministic)
 	h := fnv.New32a()
 	for _, g := range gids {
 		fmt.Fprintf(h, "%d,", g)

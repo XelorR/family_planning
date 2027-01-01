@@ -8,10 +8,10 @@ import (
 	"strings"
 )
 
-// keyboardDiag — сведения для разбора проблемы «переключаю раскладку, а вводится латиница».
-// Gio получает символы от xkb (раскладку переключает сам композитор/X-сервер). Если
-// раскладками управляет метод ввода (fcitx5, IBus), программа без его поддержки видит
-// только базовую раскладку — это главный подозреваемый.
+// keyboardDiag collects details for the "I switch the layout but get Latin letters" problem.
+// Gio receives characters from xkb (the compositor/X server switches layouts). If layouts
+// are managed by an input method (fcitx5, IBus), a program without support for it sees
+// only the base layout, which is the main suspect.
 func keyboardDiag() string {
 	env := func(k string) string {
 		if v := os.Getenv(k); v != "" {

@@ -1,5 +1,7 @@
 # Google Play
-1. `./build.sh --play` → `dist/FamilyPlanner-<версия>.aab`, подписан ключом загрузки `upload.p12` (в `FP_SIGNING_DIR`). Включите Play App Signing.
-2. Тексты и значок — `fastlane/metadata/android/` (можно загрузить `fastlane supply`).
-3. Play-вариант не просит «Доступ ко всем файлам»: данные во внутренней папке, между устройствами — синхронизация через свой сервер.
-4. Нужна ссылка на политику конфиденциальности (`PRIVACY.md`). Data safety: разработчик данные не собирает; при включённой синхронизации план уходит на сервер пользователя зашифрованным.
+
+Moved to [docs/publishing/google-play.md](../../docs/publishing/google-play.md).
+
+Short version: `./build.sh --play` → `dist/FamilyPlanner-<version>.aab`, signed with the upload
+key `upload.p12` in `FP_SIGNING_DIR`; enable Play App Signing; texts and icon are in
+`fastlane/metadata/android/`; privacy policy: `PRIVACY.md`.

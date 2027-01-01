@@ -9,19 +9,19 @@ import (
 	"time"
 )
 
-// Поле 22 /proc/self/stat — старт в тиках с момента загрузки; USER_HZ на Linux/Android = 100.
+// Field 22 of /proc/self/stat is the start time in ticks since boot; USER_HZ on Linux/Android is 100.
 func osStart() (time.Time, bool) {
 	stat, err := os.ReadFile("/proc/self/stat")
 	if err != nil {
 		return time.Time{}, false
 	}
 	s := string(stat)
-	i := strings.LastIndexByte(s, ')') // имя процесса может содержать пробелы
+	i := strings.LastIndexByte(s, ')') // the process name may contain spaces
 	if i < 0 {
 		return time.Time{}, false
 	}
 	f := strings.Fields(s[i+1:])
-	if len(f) < 20 { // после ')' поле 3 имеет индекс 0, значит поле 22 — индекс 19
+	if len(f) < 20 { // after ')' field 3 has index 0, so field 22 has index 19
 		return time.Time{}, false
 	}
 	ticks, err := strconv.ParseFloat(f[19], 64)

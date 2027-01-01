@@ -9,7 +9,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	i18n.Set(i18n.RU) // ожидаемые строки ниже — русские
+	i18n.Set(i18n.RU) // the expected strings below are Russian
 	os.Exit(m.Run())
 }
 
@@ -18,7 +18,7 @@ func TestConflictsWithTravel(t *testing.T) {
 		{ID: "a", Start: 9 * 60, End: 10 * 60, People: []PersonID{"papa"}},
 		{ID: "b", Start: 10*60 + 15, End: 11 * 60, People: []PersonID{"papa"}, TravelBefore: 30},
 		{ID: "c", Start: 9 * 60, End: 10 * 60, People: []PersonID{"son"}},
-		{ID: "d", Start: 9 * 60, End: 10 * 60, People: []PersonID{"mama"}}, // mama отсутствует
+		{ID: "d", Start: 9 * 60, End: 10 * 60, People: []PersonID{"mama"}}, // mama is absent
 		{ID: "e", Start: 9 * 60, End: 10 * 60, People: []PersonID{"mama"}},
 	}}
 	c := Conflicts(d)
@@ -60,7 +60,7 @@ func TestDayJSONRoundTrip(t *testing.T) {
 	c.Events[0].People[0] = "mama"
 	c.Events[0].Help.To = "mama"
 	if d.Events[0].People[0] != "son" || d.Events[0].Help.To != "son" {
-		t.Fatal("Clone не глубокий")
+		t.Fatal("Clone is not deep")
 	}
 }
 

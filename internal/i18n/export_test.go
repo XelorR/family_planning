@@ -1,4 +1,4 @@
 package i18n
 
-// Для внешнего теста каталога.
+// For the external catalog test.
 func RuCatalog() map[string]string { return ru }

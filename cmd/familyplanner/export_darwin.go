@@ -18,7 +18,7 @@ func afterSave(string) {}
 
 func platformSave(string, []byte) (string, bool, error) { return "", false, nil }
 
-// printPDF открывает лист в «Просмотре» (или другой программе для PDF по умолчанию).
+// printPDF opens the sheet in Preview (or another default PDF app).
 func printPDF(path, _ string, _ bool) error {
 	cmd := exec.Command("open", path)
 	if err := cmd.Start(); err != nil {

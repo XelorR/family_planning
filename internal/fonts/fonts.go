@@ -1,8 +1,8 @@
-// Package fonts — шрифты, встроенные в программу для печати и PDF.
+// Package fonts holds the fonts embedded in the program for printing and PDF.
 //
-// DejaVu Sans (лицензия Bitstream Vera / public domain, см. LICENSE-DejaVu.txt):
-// кириллица, «ё», тире, стрелки и «✓». Один и тот же файл используется для
-// измерения текста, предпросмотра и PDF, поэтому лист выглядит одинаково везде.
+// DejaVu Sans (Bitstream Vera license / public domain, see LICENSE-DejaVu.txt):
+// Cyrillic (including yo), dashes, arrows and "✓". The same file is used for text
+// measurement, the preview and the PDF, so the sheet looks identical everywhere.
 package fonts
 
 import _ "embed"

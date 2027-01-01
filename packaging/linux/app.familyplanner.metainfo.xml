@@ -10,6 +10,8 @@
   <description>
     <p>A day grid with family members in columns. Drag a frame to create one event for several people; print a black-and-white A4 sheet. Data is plain JSON files in a folder synced by Syncthing, with optional end-to-end encrypted real-time sync through your own server.</p>
   </description>
+  <url type="homepage">https://github.com/xelorr/family_planning</url>
+  <url type="bugtracker">https://github.com/xelorr/family_planning/issues</url>
   <launchable type="desktop-id">app.familyplanner.desktop</launchable>
   <releases><release version="@VERSION@"/></releases>
   <content_rating type="oars-1.1"/>

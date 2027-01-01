@@ -9,10 +9,10 @@ import (
 	"strings"
 )
 
-// Системные пакеты нужны только для Linux-сборки на этой же машине (cgo: Wayland, X11,
-// EGL, GLES, xkbcommon, Xcursor, заголовки Vulkan — по инструкции gioui.org/doc/install/linux)
-// и для flatpak (flatpak-builder). Проверяется наличие, а не имя пакета: когда всё есть,
-// sudo не вызывается. Не больше одного вопроса и одного вызова sudo за запуск.
+// System packages are needed only for the Linux build on this machine (cgo: Wayland, X11,
+// EGL, GLES, xkbcommon, Xcursor, Vulkan headers, per gioui.org/doc/install/linux)
+// and for flatpak (flatpak-builder). Presence is checked, not package names: when everything
+// is there, sudo is never called. At most one question and one sudo call per run.
 
 var linuxReqs = []string{"cmd:gcc", "hdr:libc", "cmd:pkg-config",
 	"pc:wayland-client", "pc:wayland-cursor", "pc:wayland-egl",
@@ -35,7 +35,7 @@ func reqOK(r string) bool {
 	case strings.HasPrefix(r, "cmd:"):
 		return lookPath(r[4:])
 	case strings.HasPrefix(r, "pc:"):
-		// --cflags --libs, а не --exists: так ловятся и зависимости .pc (например, libffi у wayland)
+		// --cflags --libs rather than --exists: this also catches .pc dependencies (e.g. libffi for wayland)
 		return lookPath("pkg-config") && exec.Command("pkg-config", "--cflags", "--libs", r[3:]).Run() == nil
 	case r == "hdr:libc":
 		return tryCompile("stdlib.h")
@@ -45,8 +45,8 @@ func reqOK(r string) bool {
 	return false
 }
 
-// pkgFor — пакеты для требования. Fedora и openSUSE ставят модули pkg-config по
-// capability pkgconfig(имя) — без угадывания имён пакетов.
+// pkgFor returns the packages for a requirement. Fedora and openSUSE install pkg-config modules
+// by the pkgconfig(name) capability, with no guessing of package names.
 func pkgFor(pm, r string) []string {
 	switch {
 	case r == "cmd:gcc":
@@ -90,7 +90,7 @@ func pkgFor(pm, r string) []string {
 
 func osRelease() map[string]string {
 	m := map[string]string{}
-	path := os.Getenv("FP_OS_RELEASE") // только для тестов
+	path := os.Getenv("FP_OS_RELEASE") // tests only
 	if path == "" {
 		path = "/etc/os-release"
 	}
@@ -164,13 +164,13 @@ func installCmd(pm string, pkgs []string) string {
 	return ""
 }
 
-// checkSystemDeps — до всех шагов: что нужно на этой машине, что из этого нет,
-// одна команда установки и один вопрос.
+// checkSystemDeps runs before all steps: what this machine needs, what is missing,
+// one install command and one question.
 func (b *Build) checkSystemDeps() {
 	if runtime.GOOS != "linux" {
 		return
 	}
-	need := map[string][]string{} // шаг → требования
+	need := map[string][]string{} // step → requirements
 	for _, t := range b.plan.Targets {
 		if t.OS == Linux && t.Arch == runtime.GOARCH && b.containerFor(t) == "" {
 			need[t.String()] = linuxReqs
@@ -211,34 +211,34 @@ func (b *Build) checkSystemDeps() {
 	if name == "" {
 		name = "Linux"
 	}
-	warnf("%s: не хватает компонентов сборки: %s", name, strings.Join(missing, " "))
+	warnf("%s: missing build components: %s", name, strings.Join(missing, " "))
 	cmd := installCmd(pm, pkgs)
 	if cmd == "" || len(pkgs) == 0 {
-		warnf("Менеджер пакетов не распознан. Установите эквиваленты вручную (pc: — модуль pkg-config, hdr: — заголовки C).")
+		warnf("Package manager not recognized. Install the equivalents manually (pc: is a pkg-config module, hdr: is a C header).")
 	} else {
-		fmt.Fprintf(os.Stderr, "  Будет выполнено (один раз, с правами администратора):\n    %s\n", cmd)
+		fmt.Fprintf(os.Stderr, "  Will run (once, with administrator rights):\n    %s\n", cmd)
 		ok := b.O.InstallDeps
 		if !ok && isTerminal(os.Stdin) {
-			fmt.Fprint(os.Stderr, "  Установить сейчас? [y/N] ")
+			fmt.Fprint(os.Stderr, "  Install now? [y/N] ")
 			ans, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 			ans = strings.ToLower(strings.TrimSpace(ans))
-			ok = strings.HasPrefix(ans, "y") || strings.HasPrefix(ans, "д")
+			ok = strings.HasPrefix(ans, "y")
 		}
 		if ok {
 			if os.Geteuid() != 0 && !lookPath("sudo") {
-				warnf("Нет sudo. Выполните команду выше от root и запустите сборку снова.")
+				warnf("No sudo. Run the command above as root and start the build again.")
 			} else {
 				c := exec.Command("bash", "-c", cmd)
 				c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stderr, os.Stderr
 				if err := c.Run(); err != nil {
-					warnf("Установка завершилась с ошибкой.")
+					warnf("Installation failed.")
 					if pm == "pacman" {
-						warnf("На Arch/CachyOS частая причина — устаревшая база пакетов: выполните «sudo pacman -Syu» и повторите.")
+						warnf("On Arch/CachyOS a common cause is an outdated package database: run \"sudo pacman -Syu\" and retry.")
 					}
 				}
 			}
 		} else {
-			warnf("Установка пропущена. Выполните команду выше сами или запустите с --install-system-deps.")
+			warnf("Installation skipped. Run the command above yourself or start with --install-system-deps.")
 		}
 	}
 	for step, reqs := range need {
@@ -249,7 +249,7 @@ func (b *Build) checkSystemDeps() {
 			}
 		}
 		if len(still) > 0 {
-			b.depsFail[step] = "нет системных компонентов: " + strings.Join(still, " ")
+			b.depsFail[step] = "missing system components: " + strings.Join(still, " ")
 		}
 	}
 }

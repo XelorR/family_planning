@@ -1,6 +1,6 @@
-// Package server — сервер синхронизации семейного планировщика: хранит журнал
-// зашифрованных пакетов каждой семьи и раздаёт его устройствам потоком SSE.
-// Содержимое пакетов сервер прочитать не может — ключ семьи есть только у устройств.
+// Package server is the Family Planner sync server: it keeps a log of encrypted
+// packets for every family and streams it to devices over SSE.
+// The server cannot read the packets; only the devices hold the family key.
 package server
 
 import (
@@ -22,13 +22,13 @@ import (
 	"time"
 )
 
-// Config — ограничения и место хранения.
+// Config holds limits and the storage location.
 type Config struct {
-	Dir           string // папка данных сервера
-	Token         string // допуск устройств к серверу
-	MaxSpaces     int    // сколько семей можно создать (0 — 100)
-	MaxSpaceBytes int64  // размер журнала семьи (0 — 256 МБ)
-	MaxBlob       int    // размер одного пакета (0 — 1 МБ)
+	Dir           string // server data folder
+	Token         string // device access token for the server
+	MaxSpaces     int    // how many families can be created (0 means 100)
+	MaxSpaceBytes int64  // size of a family log (0 means 256 MB)
+	MaxBlob       int    // size of a single packet (0 means 1 MB)
 	Logf          func(format string, args ...any)
 }
 
@@ -41,7 +41,7 @@ type Server struct {
 type space struct {
 	mu      sync.Mutex
 	f       *os.File
-	offsets []int64 // начало каждой записи; seq = индекс + 1
+	offsets []int64 // start of every record; seq = index + 1
 	size    int64
 	auth    [32]byte
 	subs    map[chan struct{}]struct{}
@@ -71,7 +71,7 @@ func New(cfg Config) (*Server, error) {
 	return &Server{cfg: cfg, spaces: map[string]*space{}}, nil
 }
 
-// Close закрывает журналы.
+// Close closes the logs.
 func (s *Server) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -82,7 +82,7 @@ func (s *Server) Close() {
 	}
 }
 
-// Handler — маршруты API v1.
+// Handler returns the API v1 routes.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) {
@@ -100,8 +100,8 @@ func (s *Server) tokenOK(r *http.Request) bool {
 	return subtle.ConstantTimeCompare([]byte(h), []byte(want)) == 1
 }
 
-// open находит семью; первая просьба с её допуском создаёт её («доверие при первом
-// использовании»): допуск выводится из ключа семьи, которого у сервера нет.
+// open finds a family; the first request with its access creates it ("trust on first
+// use"): the access is derived from the family key, which the server does not have.
 func (s *Server) open(w http.ResponseWriter, r *http.Request) *space {
 	if !s.tokenOK(r) {
 		http.Error(w, "bad token", http.StatusUnauthorized)
@@ -171,7 +171,7 @@ func (s *Server) load(id string, auth [32]byte) (*space, error) {
 		return nil, err
 	}
 	sp := &space{f: f, auth: auth, subs: map[chan struct{}]struct{}{}}
-	// Индекс записей; недописанный хвост (сбой питания) отрезается.
+	// Record index; an unfinished tail (power loss) is truncated.
 	var off int64
 	var hdr [4]byte
 	for {
@@ -237,7 +237,7 @@ func (s *Server) post(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, `{"seq":%d}`, seq)
 }
 
-// read — записи после seq after (не больше limit байт за раз).
+// read returns records after seq after (at most limit bytes at a time).
 func (sp *space) read(after int, limit int) (recs [][]byte, last int) {
 	sp.mu.Lock()
 	defer sp.mu.Unlock()
@@ -272,7 +272,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 	after, _ := strconv.Atoi(r.URL.Query().Get("after"))
 	sp.mu.Lock()
 	if after < 0 || after > len(sp.offsets) {
-		after = 0 // журнал моложе, чем помнит устройство (сервер пересоздан) — всё сначала
+		after = 0 // the log is younger than the device remembers (server recreated): start over
 	}
 	ch := make(chan struct{}, 1)
 	sp.subs[ch] = struct{}{}
@@ -285,7 +285,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-store")
-	h.Set("X-Accel-Buffering", "no") // nginx: не копить поток
+	h.Set("X-Accel-Buffering", "no") // nginx: do not buffer the stream
 	w.WriteHeader(http.StatusOK)
 	enc := base64.StdEncoding
 	send := func() bool {

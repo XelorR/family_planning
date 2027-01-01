@@ -21,16 +21,16 @@ import java.io.OutputStream;
 import java.util.Locale;
 
 /**
- * Вызывается из Go через JNI: Storage.call(context, метод, jsonАргументы) → JSON (только ASCII).
- *   pick     — открыть PickerActivity (доступ к файлам + системный выбор папки);
+ * Called from Go via JNI: Storage.call(context, method, jsonArgs) → JSON (ASCII only).
+ *   pick     — open PickerActivity (file access + system folder picker);
  *   pollPick — {"state":"pending"|"done"|"cancel"|"error", ...};
- *   downloadsDir, appFilesDir — папки для сохранения PDF; scan — показать файл в «Файлах»;
- * print    — открыть системный диалог печати (PrintActivity) для готового PDF;
- * saveDownload — положить готовый PDF в «Загрузки» через MediaStore (Android 10+, без разрешений);
- * locale   — язык системы (BCP 47), чтобы интерфейс по умолчанию говорил на нём.
- * Сообщения об ошибках — английские ключи (message) и подробности (detail): Go переводит.
- * Сами файлы Go читает и пишет напрямую по пути: нужен «Доступ ко всем файлам» (Android 11+)
- * или WRITE_EXTERNAL_STORAGE (Android 8–10). Разрешение переживает перезагрузку.
+ *   downloadsDir, appFilesDir — folders for saving PDFs; scan — show a file in "Files";
+ * print    — open the system print dialog (PrintActivity) for a finished PDF;
+ * saveDownload — put a finished PDF into Downloads via MediaStore (Android 10+, no permissions);
+ * locale   — the system language (BCP 47), so the interface uses it by default.
+ * Error messages are English keys (message) plus details (detail): Go translates them.
+ * Go reads and writes the files themselves directly by path: this needs "All files access"
+ * (Android 11+) or WRITE_EXTERNAL_STORAGE (Android 8–10). The permission survives a reboot.
  */
 public final class Storage {
     private static final Object lock = new Object();
@@ -111,7 +111,7 @@ public final class Storage {
         }
     }
 
-    /** Копия файла в общую папку Download через MediaStore (Android 10+). */
+    /** Copies a file into the shared Download folder via MediaStore (Android 10+). */
     static String saveToDownloads(Context ctx, String path, String name) throws IOException {
         ContentResolver cr = ctx.getContentResolver();
         ContentValues v = new ContentValues();
@@ -145,7 +145,7 @@ public final class Storage {
         return c.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
     }
 
-    /** content://com.android.externalstorage.documents/tree/primary:Sync/Семья → /storage/emulated/0/Sync/Семья */
+    /** content://com.android.externalstorage.documents/tree/primary:Sync/Family → /storage/emulated/0/Sync/Family */
     static String treeUriToPath(Uri tree) {
         if (!"com.android.externalstorage.documents".equals(tree.getAuthority())) return null;
         String docId = DocumentsContract.getTreeDocumentId(tree);
@@ -156,7 +156,7 @@ public final class Storage {
         return rel.isEmpty() ? base.getAbsolutePath() : new File(base, rel).getAbsolutePath();
     }
 
-    /** Значение строкового поля из плоского JSON от Go (только ASCII, \\uXXXX). */
+    /** Value of a string field from flat JSON sent by Go (ASCII only, \\uXXXX). */
     static String jsonString(String json, String key) {
         if (json == null) return null;
         try {
@@ -175,7 +175,7 @@ public final class Storage {
         }
     }
 
-    /** JSON-строка; всё вне печатного ASCII — как \\uXXXX. */
+    /** A JSON string; everything outside printable ASCII becomes \\uXXXX. */
     static String quote(String s) {
         StringBuilder b = new StringBuilder(s.length() + 16).append('"');
         for (int i = 0; i < s.length(); i++) {

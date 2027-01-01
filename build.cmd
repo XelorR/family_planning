@@ -1,16 +1,16 @@
 @echo off
-rem Семейный планировщик — сборка на Windows (на Linux и macOS — build.sh).
+rem Family Planner: build on Windows (on Linux and macOS use build.sh).
 rem
-rem   build.cmd                  тесты ядра + Android + Windows x86-64
+rem   build.cmd                  core tests + Android + Windows x86-64
 rem   build.cmd --only windows,android,linux,server
 rem   build.cmd --arch x86-64,arm ^| all
-rem   build.cmd --all            все платформы и архитектуры (невозможное здесь — пропуск)
+rem   build.cmd --all            all platforms and architectures (whatever is impossible here is skipped)
 rem   build.cmd --package zip,winget,scoop,aab    build.cmd --package-all
 rem   build.cmd --play ^| --fdroid ^| --pin ^| --no-tests ^| --dry-run ^| --help
 rem
-rem Скрипт только ставит закреплённый Go в .tools\ (проверяя sha256) и запускает сборщик
-rem tools\fpbuild — тот же, что у build.sh. Нужны curl.exe, tar.exe и certutil — они есть
-rem в Windows 10 (1803+) и Windows 11. PowerShell не используется.
+rem The script only installs the pinned Go into .tools\ (verifying sha256) and starts the builder
+rem tools\fpbuild, the same one build.sh uses. It needs curl.exe, tar.exe and certutil, which ship
+rem with Windows 10 (1803+) and Windows 11. PowerShell is not used.
 setlocal EnableExtensions EnableDelayedExpansion
 chcp 65001 >nul
 
@@ -31,7 +31,7 @@ set "VER=" & set "URL=" & set "SHA="
 for /f "usebackq eol=# tokens=1-4 delims=|" %%a in ("%LOCK%") do (
   if "%%a"=="%NAME%" ( set "VER=%%b" & set "URL=%%c" & set "SHA=%%d" )
 )
-if not defined URL ( echo [x] В tools.lock нет записи %NAME% & exit /b 2 )
+if not defined URL ( echo [x] tools.lock has no entry %NAME% & exit /b 2 )
 for %%f in ("%URL%") do set "FILENAME=%%~nxf"
 set "GOROOT_DIR=%TOOLS%\go-%VER%-windows-%HOST_ARCH%"
 
@@ -42,19 +42,19 @@ if defined SHA if exist "%FILE%" (
   call :sha256 "%FILE%"
   if /i "!GOT!"=="%SHA%" goto :extract
 )
-if not defined SHA if "%PIN%"=="0" ( echo [x] Для %NAME% не закреплён sha256 в tools.lock. Выполните один раз: build.cmd --pin & exit /b 2 )
-echo ==^> Скачиваю Go %VER%: %URL%
+if not defined SHA if "%PIN%"=="0" ( echo [x] No sha256 pinned for %NAME% in tools.lock. Run once: build.cmd --pin & exit /b 2 )
+echo ==^> Downloading Go %VER%: %URL%
 if exist "%FILE%.part" del /q "%FILE%.part"
-curl.exe -fL --retry 3 --connect-timeout 30 -o "%FILE%.part" "%URL%" || ( echo [x] Не удалось скачать %URL% & exit /b 2 )
+curl.exe -fL --retry 3 --connect-timeout 30 -o "%FILE%.part" "%URL%" || ( echo [x] Could not download %URL% & exit /b 2 )
 call :sha256 "%FILE%.part"
 if defined SHA (
-  if /i not "!GOT!"=="%SHA%" ( del /q "%FILE%.part" & echo [x] sha256 Go не совпал: ожидалось %SHA%, получено !GOT!. Файл удалён. & exit /b 2 )
+  if /i not "!GOT!"=="%SHA%" ( del /q "%FILE%.part" & echo [x] Go sha256 mismatch: expected %SHA%, got !GOT!. The file was deleted. & exit /b 2 )
 ) else (
   call :officialSha
-  if not defined OFF ( del /q "%FILE%.part" & echo [x] Не удалось получить официальный sha256 Go с go.dev & exit /b 2 )
-  if /i not "!OFF!"=="!GOT!" ( del /q "%FILE%.part" & echo [x] sha256 Go не совпадает с официальным & exit /b 2 )
+  if not defined OFF ( del /q "%FILE%.part" & echo [x] Could not get the official Go sha256 from go.dev & exit /b 2 )
+  if /i not "!OFF!"=="!GOT!" ( del /q "%FILE%.part" & echo [x] Go sha256 does not match the official one & exit /b 2 )
   call :lockSetSha "%NAME%" "!GOT!" || exit /b 2
-  echo ==^> Закреплено в tools.lock: %NAME% !GOT!
+  echo ==^> Pinned in tools.lock: %NAME% !GOT!
 )
 move /y "%FILE%.part" "%FILE%" >nul
 
@@ -62,13 +62,13 @@ move /y "%FILE%.part" "%FILE%" >nul
 if exist "%GOROOT_DIR%" rmdir /s /q "%GOROOT_DIR%"
 if exist "%TOOLS%\go-extract" rmdir /s /q "%TOOLS%\go-extract"
 mkdir "%TOOLS%\go-extract"
-tar -xf "%FILE%" -C "%TOOLS%\go-extract" || ( echo [x] Не удалось распаковать %FILE% & exit /b 2 )
+tar -xf "%FILE%" -C "%TOOLS%\go-extract" || ( echo [x] Could not unpack %FILE% & exit /b 2 )
 move "%TOOLS%\go-extract\go" "%GOROOT_DIR%" >nul || exit /b 2
 rmdir /s /q "%TOOLS%\go-extract"
 type nul > "%GOROOT_DIR%\.fp-ok"
 
 :haveGo
-rem Всё состояние Go — внутри .tools; %%USERPROFILE%%\go не трогается.
+rem All Go state lives inside .tools; %%USERPROFILE%%\go is not touched.
 set "PATH=%GOROOT_DIR%\bin;%TOOLS%\bin;%PATH%"
 set "GOPATH=%TOOLS%\gopath"
 set "GOMODCACHE=%TOOLS%\gopath\pkg\mod"
@@ -80,23 +80,23 @@ set "GOFLAGS=-modcacherw"
 go telemetry off >nul 2>&1
 if not exist "%TOOLS%\bin" mkdir "%TOOLS%\bin"
 pushd "%ROOT%\tools\fpbuild"
-go build -o "%TOOLS%\bin\fpbuild.exe" . || ( popd & echo [x] Не удалось собрать tools\fpbuild & exit /b 2 )
+go build -o "%TOOLS%\bin\fpbuild.exe" . || ( popd & echo [x] Could not build tools\fpbuild & exit /b 2 )
 popd
 set "FP_ROOT=%ROOT%"
 "%TOOLS%\bin\fpbuild.exe" %*
 exit /b %ERRORLEVEL%
 
-rem ---------------------------------------------------------------- подпрограммы
+rem ---------------------------------------------------------------- subroutines
 
 :sha256
-rem certutil печатает хэш второй строкой; в старых Windows — с пробелами между байтами
+rem certutil prints the hash on the second line; older Windows versions put spaces between bytes
 set "GOT="
 for /f "skip=1 delims=" %%h in ('certutil -hashfile "%~1" SHA256') do if not defined GOT set "GOT=%%h"
 set "GOT=%GOT: =%"
 exit /b 0
 
 :officialSha
-rem Строка с именем файла в списке go.dev, затем первая строка "sha256" после неё.
+rem The line with the file name in the go.dev list, then the first "sha256" line after it.
 set "OFF=" & set "FNLINE="
 set "JSON=%TOOLS%\downloads\go-releases.json"
 curl.exe -fsL --retry 3 -o "%JSON%" "https://go.dev/dl/?mode=json&include=all" || exit /b 0
@@ -113,7 +113,7 @@ for /f "tokens=1,* delims=:" %%n in ('findstr /n /c:"sha256" "%JSON%"') do (
 exit /b 0
 
 :lockSetSha
-rem Переписывает 4-е поле строки %~1 в tools.lock.
+rem Rewrites the 4th field of line %~1 in tools.lock.
 set "TMPL=%LOCK%.tmp"
 if exist "%TMPL%" del /q "%TMPL%"
 for /f "usebackq delims=" %%l in ("%LOCK%") do (
