@@ -11,7 +11,6 @@ import (
 
 	"gioui.org/app"
 	"gioui.org/font/gofont"
-	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/text"
 	"gioui.org/unit"
@@ -50,8 +49,9 @@ func run(w *app.Window, cfg config) error {
 			return e.Err
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
-			// Android 15+ draws under the system bars (edge-to-edge), so we apply the insets ourselves.
-			layout.Inset{Top: e.Insets.Top, Bottom: e.Insets.Bottom, Left: e.Insets.Left, Right: e.Insets.Right}.Layout(gtx, a.Layout)
+			// app.NewContext already subtracts e.Insets (system bars and, on Android 15+, the
+			// on-screen keyboard). Applying them again squashes the title field to nothing.
+			a.Layout(gtx)
 			e.Frame(gtx.Ops)
 			if a.firstFrame == 0 {
 				a.firstFrame = time.Since(a.started)
