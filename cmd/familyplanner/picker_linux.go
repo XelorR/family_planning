@@ -12,14 +12,14 @@ import (
 // Иначе путь вводится вручную.
 func pickerAvailable() bool { return pickerCmd() != nil }
 
-func folderHint() string { return "/home/…/Sync/Семья" }
+func folderHint() string { return T("/home/…/Sync/Family") }
 
 func pickerCmd() []string {
 	if p, err := exec.LookPath("zenity"); err == nil {
-		return []string{p, "--file-selection", "--directory", "--title=Папка данных семейного планировщика"}
+		return []string{p, "--file-selection", "--directory", "--title=" + T("Family planner data folder")}
 	}
 	if p, err := exec.LookPath("kdialog"); err == nil {
-		return []string{p, "--getexistingdirectory", ".", "--title", "Папка данных семейного планировщика"}
+		return []string{p, "--getexistingdirectory", ".", "--title", T("Family planner data folder")}
 	}
 	return nil
 }
@@ -27,7 +27,7 @@ func pickerCmd() []string {
 func pickFolder() (string, error) {
 	c := pickerCmd()
 	if c == nil {
-		return "", errors.New("системный диалог недоступен — введите путь вручную")
+		return "", errors.New(T("no system dialog — enter the path manually"))
 	}
 	out, err := exec.Command(c[0], c[1:]...).Output()
 	var ee *exec.ExitError

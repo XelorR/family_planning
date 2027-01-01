@@ -1,0 +1,7 @@
+# Репозиторий хранит LF; Windows-скрипты при checkout получают CRLF, shell-скрипты — всегда LF.
+* text=auto
+*.sh text eol=lf
+*.cmd text eol=crlf
+*.png binary
+*.ttf binary
+*.jar binary

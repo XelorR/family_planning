@@ -2,8 +2,16 @@ package model
 
 import (
 	"encoding/json"
+	"os"
 	"testing"
+
+	"familyplanner/internal/i18n"
 )
+
+func TestMain(m *testing.M) {
+	i18n.Set(i18n.RU) // ожидаемые строки ниже — русские
+	os.Exit(m.Run())
+}
 
 func TestConflictsWithTravel(t *testing.T) {
 	d := Day{People: []PersonID{"papa", "son"}, Events: []Event{
@@ -21,6 +29,17 @@ func TestConflictsWithTravel(t *testing.T) {
 
 func TestHumanDateAndAdd(t *testing.T) {
 	if got := HumanDate("2026-12-31"); got != "31 декабря 2026, четверг" {
+		t.Fatal(got)
+	}
+	i18n.Set(i18n.EN)
+	if got := HumanDate("2026-12-31"); got != "Thursday, December 31, 2026" {
+		t.Fatal(got)
+	}
+	if got := HeaderDate("2026-12-31"); got != "Thursday, December 31, 2026" {
+		t.Fatal(got)
+	}
+	i18n.Set(i18n.RU)
+	if got := HeaderDate("2026-12-31"); got != "Четверг, 31 декабря 2026" {
 		t.Fatal(got)
 	}
 	if AddDays("2026-12-31", 1) != "2027-01-01" || AddDays("2027-03-01", -1) != "2027-02-28" {

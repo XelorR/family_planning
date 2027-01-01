@@ -1,5 +1,4 @@
-// Семейный планировщик — сетка дня (этап 2): участники, рамка, перенос,
-// растягивание, отмена и повтор. Gio, без сети.
+// Семейный планировщик — сетка дня, печать, синхронизация. Gio.
 package main
 
 import (
@@ -12,11 +11,13 @@ import (
 
 	"gioui.org/app"
 	"gioui.org/font/gofont"
+	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget/material"
 
+	"familyplanner/internal/i18n"
 	"familyplanner/internal/model"
 	"familyplanner/internal/planner"
 	"familyplanner/internal/procstart"
@@ -26,10 +27,12 @@ import (
 var version = "dev" // -ldflags "-X main.version=..."
 
 func main() {
+	cfg := loadConfig()
+	i18n.Set(i18n.Lang(cfg.Lang))
 	go func() {
 		w := new(app.Window)
-		w.Option(app.Title("Семейный планировщик"), app.Size(unit.Dp(1200), unit.Dp(820)))
-		if err := run(w); err != nil {
+		w.Option(app.Title(i18n.T("Family Planner")), app.Size(unit.Dp(1200), unit.Dp(820)))
+		if err := run(w, cfg); err != nil {
 			log.Fatal(err)
 		}
 		os.Exit(0)
@@ -37,9 +40,9 @@ func main() {
 	app.Main()
 }
 
-func run(w *app.Window) error {
-	a := newAppUI(w)
-	defer a.pl.Close()
+func run(w *app.Window, cfg config) error {
+	a := newAppUI(w, cfg)
+	defer a.close()
 	var ops op.Ops
 	for {
 		switch e := w.Event().(type) {
@@ -47,7 +50,8 @@ func run(w *app.Window) error {
 			return e.Err
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
-			a.Layout(gtx)
+			// Android 15+ рисует под системными панелями (edge-to-edge): отступаем сами.
+			layout.Inset{Top: e.Insets.Top, Bottom: e.Insets.Bottom, Left: e.Insets.Left, Right: e.Insets.Right}.Layout(gtx, a.Layout)
 			e.Frame(gtx.Ops)
 			if a.firstFrame == 0 {
 				a.firstFrame = time.Since(a.started)
@@ -58,20 +62,41 @@ func run(w *app.Window) error {
 
 // ---------------------------------------------------------------- локальные настройки
 
-// config хранится на устройстве (не синхронизируется): где папка данных и вид сетки.
+// config хранится на устройстве (не синхронизируется): где папка данных, вид сетки,
+// язык и код синхронизации в реальном времени (содержит ключ семьи — как пароль).
 type config struct {
 	DataDir    string `json:"dataDir"`
 	Transposed bool   `json:"transposed"`
 	// PrintLandscape — последняя выбранная ориентация листа.
 	PrintLandscape bool `json:"printLandscape,omitempty"`
+	// Lang — "" как в системе, "en", "ru".
+	Lang string `json:"lang,omitempty"`
+	// SyncCode — код семьи для синхронизации в реальном времени ("" — выключена).
+	SyncCode string `json:"syncCode,omitempty"`
 }
 
-func configPath() string {
+func appDir() string {
 	dir, err := app.DataDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(dir, "family-planner", "config.json")
+	return filepath.Join(dir, "family-planner")
+}
+
+func configPath() string {
+	if d := appDir(); d != "" {
+		return filepath.Join(d, "config.json")
+	}
+	return ""
+}
+
+// privateDataDir — папка данных внутри программы: когда папка не выбрана, но включена
+// синхронизация через сервер, и всегда в сборке для Google Play.
+func privateDataDir() string {
+	if d := appDir(); d != "" {
+		return filepath.Join(d, "data")
+	}
+	return ""
 }
 
 func loadConfig() config {
@@ -90,7 +115,7 @@ func (c config) save() {
 		return
 	}
 	b, _ := json.MarshalIndent(c, "", "  ")
-	if os.MkdirAll(filepath.Dir(p), 0o755) == nil {
+	if os.MkdirAll(filepath.Dir(p), 0o700) == nil {
 		_ = store.WriteFileAtomic(p, b)
 	}
 }
@@ -162,26 +187,42 @@ func newTheme() *material.Theme {
 
 func today() string { return time.Now().Format(model.DateLayout) }
 
-func newAppUI(w *app.Window) *appUI {
-	a := &appUI{w: w, th: newTheme(), grid: newGridView(), cfg: loadConfig()}
+func newAppUI(w *app.Window, cfg config) *appUI {
+	if h := systemLocaleHint(); h != "" { // Android: язык системы спрашиваем у Java, когда она готова
+		i18n.SetSystemLocale(h)
+		i18n.Set(i18n.Lang(cfg.Lang))
+		w.Option(app.Title(i18n.T("Family Planner")))
+	}
+	a := &appUI{w: w, th: newTheme(), grid: newGridView(), cfg: cfg}
 	a.started, a.startFromOS = procstart.Time()
 	a.initWidgets()
+	dir := a.cfg.DataDir
+	if dir == "" && (playFlavor || a.cfg.SyncCode != "") {
+		dir = privateDataDir()
+		_ = os.MkdirAll(dir, 0o700)
+	}
 	var st *store.Store
-	if a.cfg.DataDir != "" {
+	if dir != "" {
+		// Только stat: календарь показывается сразу, пробная запись — в фоне.
 		var err error
-		if st, err = store.Open(a.cfg.DataDir); err != nil {
+		if st, err = store.OpenFast(dir); err != nil {
 			a.folderStatus = err.Error()
+		} else {
+			go func() {
+				if err := st.Probe(); err != nil {
+					a.asyncFlash(err.Error())
+				}
+			}()
 		}
 	}
 	a.openStore(st, today())
-	if st == nil {
-		a.panel = panelSettings
-	}
 	return a
 }
 
-// openStore переключает папку данных (nil — работа в памяти).
+// openStore переключает папку данных (nil — работа в памяти) и перезапускает
+// синхронизацию через сервер, если она включена.
 func (a *appUI) openStore(st *store.Store, date string) {
+	a.stopSync()
 	if a.pl != nil {
 		a.pl.Close()
 	}
@@ -191,7 +232,15 @@ func (a *appUI) openStore(st *store.Store, date string) {
 	if st != nil {
 		a.watch = startWatcher(st, a.w)
 		a.folderStatus = ""
+		if a.cfg.SyncCode != "" {
+			a.startSync(a.cfg.SyncCode)
+		}
 	}
 	a.dayOpened = true
 	a.selected = ""
+}
+
+func (a *appUI) close() {
+	a.stopSync()
+	a.pl.Close()
 }

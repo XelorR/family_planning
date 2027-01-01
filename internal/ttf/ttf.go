@@ -29,32 +29,32 @@ var be = binary.BigEndian
 func Parse(data []byte) (*Font, error) {
 	f := &Font{data: data, tables: map[string][]byte{}}
 	if len(data) < 12 {
-		return nil, errors.New("ttf: файл слишком короткий")
+		return nil, errors.New("ttf: file too short")
 	}
 	if v := be.Uint32(data); v != 0x00010000 && v != 0x74727565 {
-		return nil, errors.New("ttf: нужен TrueType с контурами glyf")
+		return nil, errors.New("ttf: TrueType with glyf outlines required")
 	}
 	n := int(be.Uint16(data[4:]))
 	if 12+16*n > len(data) {
-		return nil, errors.New("ttf: повреждён каталог таблиц")
+		return nil, errors.New("ttf: corrupt table directory")
 	}
 	for i := 0; i < n; i++ {
 		r := data[12+16*i:]
 		tag := string(r[:4])
 		off, ln := int(be.Uint32(r[8:])), int(be.Uint32(r[12:]))
 		if off < 0 || ln < 0 || off+ln > len(data) {
-			return nil, fmt.Errorf("ttf: таблица %q за пределами файла", tag)
+			return nil, fmt.Errorf("ttf: table %q out of bounds", tag)
 		}
 		f.tables[tag] = data[off : off+ln]
 	}
 	for _, t := range []string{"head", "hhea", "maxp", "hmtx", "cmap", "loca", "glyf"} {
 		if f.tables[t] == nil {
-			return nil, fmt.Errorf("ttf: нет таблицы %s", t)
+			return nil, fmt.Errorf("ttf: missing table %s", t)
 		}
 	}
 	head := f.tables["head"]
 	if len(head) < 54 {
-		return nil, errors.New("ttf: короткая таблица head")
+		return nil, errors.New("ttf: short head table")
 	}
 	f.UnitsPerEm = int(be.Uint16(head[18:]))
 	for i := 0; i < 4; i++ {
@@ -63,7 +63,7 @@ func Parse(data []byte) (*Font, error) {
 	f.longLoca = be.Uint16(head[50:]) == 1
 	hhea := f.tables["hhea"]
 	if len(hhea) < 36 {
-		return nil, errors.New("ttf: короткая таблица hhea")
+		return nil, errors.New("ttf: short hhea table")
 	}
 	f.Ascent = int(int16(be.Uint16(hhea[4:])))
 	f.Descent = int(int16(be.Uint16(hhea[6:])))
@@ -71,7 +71,7 @@ func Parse(data []byte) (*Font, error) {
 	f.NumGlyphs = int(be.Uint16(f.tables["maxp"][4:]))
 	hmtx := f.tables["hmtx"]
 	if nh == 0 || nh > f.NumGlyphs || len(hmtx) < 4*nh {
-		return nil, errors.New("ttf: повреждена таблица hmtx")
+		return nil, errors.New("ttf: corrupt hmtx table")
 	}
 	f.advances = make([]uint16, f.NumGlyphs)
 	for g := 0; g < f.NumGlyphs; g++ {
@@ -94,7 +94,7 @@ func Parse(data []byte) (*Font, error) {
 func (f *Font) parseCmap() error {
 	t := f.tables["cmap"]
 	if len(t) < 4 {
-		return errors.New("ttf: короткая таблица cmap")
+		return errors.New("ttf: short cmap table")
 	}
 	n := int(be.Uint16(t[2:]))
 	best, bestScore := -1, 0
@@ -117,18 +117,18 @@ func (f *Font) parseCmap() error {
 		}
 	}
 	if best < 0 {
-		return errors.New("ttf: нет юникодной таблицы cmap")
+		return errors.New("ttf: no unicode cmap")
 	}
 	f.cmap = map[rune]uint16{}
 	s := t[best:]
 	switch be.Uint16(s) {
 	case 4:
 		if len(s) < 14 {
-			return errors.New("ttf: повреждён cmap 4")
+			return errors.New("ttf: corrupt cmap format 4")
 		}
 		segX2 := int(be.Uint16(s[6:]))
 		if 16+4*segX2 > len(s) {
-			return errors.New("ttf: повреждён cmap 4")
+			return errors.New("ttf: corrupt cmap format 4")
 		}
 		ends, starts := s[14:], s[16+segX2:]
 		deltas, ranges := s[16+2*segX2:], s[16+3*segX2:]
@@ -156,7 +156,7 @@ func (f *Font) parseCmap() error {
 		}
 	case 12:
 		if len(s) < 16 {
-			return errors.New("ttf: повреждён cmap 12")
+			return errors.New("ttf: corrupt cmap format 12")
 		}
 		ng := int(be.Uint32(s[12:]))
 		for i := 0; i < ng && 16+12*i+12 <= len(s); i++ {

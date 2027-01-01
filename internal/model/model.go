@@ -5,8 +5,9 @@ package model
 import (
 	"fmt"
 	"sort"
-	"strings"
 	"time"
+
+	"familyplanner/internal/i18n"
 )
 
 const (
@@ -107,10 +108,11 @@ type Family struct {
 	People []Person `json:"people"`
 }
 
+// DefaultFamily — состав по умолчанию; имена на языке интерфейса в момент создания.
 func DefaultFamily() Family {
 	return Family{Schema: SchemaVersion, People: []Person{
-		{ID: "papa", Name: "Папа"}, {ID: "mama", Name: "Мама"},
-		{ID: "son", Name: "Сын"}, {ID: "daughter", Name: "Дочь"},
+		{ID: "papa", Name: i18n.T("Dad")}, {ID: "mama", Name: i18n.T("Mom")},
+		{ID: "son", Name: i18n.T("Son")}, {ID: "daughter", Name: i18n.T("Daughter")},
 	}}
 }
 
@@ -208,16 +210,13 @@ func FormatRange(s, e int, h24 bool) string {
 	return FormatTime(s, false) + "–" + FormatTime(e, false)
 }
 
-var weekdays = [...]string{"воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"}
-var months = [...]string{"января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"}
-
-// HumanDate: «31 декабря 2026, четверг».
+// HumanDate: «31 декабря 2026, четверг» / «Thursday, December 31, 2026».
 func HumanDate(date string) string {
 	t, err := ParseDate(date)
 	if err != nil {
 		return date
 	}
-	return fmt.Sprintf("%d %s %d, %s", t.Day(), months[t.Month()-1], t.Year(), weekdays[t.Weekday()])
+	return i18n.HumanDate(t)
 }
 
 func AddDays(date string, n int) string {
@@ -273,12 +272,11 @@ func base36(v int64) string {
 	return string(b)
 }
 
-// HeaderDate: «Четверг, 31 декабря 2026» — для заголовка печатного листа.
+// HeaderDate: «Четверг, 31 декабря 2026» / «Thursday, December 31, 2026» — заголовок листа.
 func HeaderDate(date string) string {
 	t, err := ParseDate(date)
 	if err != nil {
 		return date
 	}
-	wd := []rune(weekdays[t.Weekday()])
-	return fmt.Sprintf("%s%s, %d %s %d", strings.ToUpper(string(wd[:1])), string(wd[1:]), t.Day(), months[t.Month()-1], t.Year())
+	return i18n.HeaderDate(t)
 }

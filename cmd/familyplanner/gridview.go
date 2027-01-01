@@ -123,15 +123,23 @@ func (g *gridView) Layout(gtx layout.Context, a *appUI) layout.Dimensions {
 	size := gtx.Constraints.Max
 	g.setupLayout(gtx, a, size)
 	if a.dayOpened {
-		// при открытии дня — к началу рабочего диапазона, даже если сетка расширена раньше
+		// При открытии дня — к началу рабочего диапазона, даже если сетка расширена раньше.
+		// Сегодня — к текущему часу (за час до «сейчас»), чтобы с первого взгляда было
+		// видно, что происходит и что дальше.
 		a.dayOpened = false
-		g.ScrollToMinute(a.pl.Settings.DayStart)
+		m := a.pl.Settings.DayStart
+		if a.pl.Day.Date == today() {
+			if now := nowMinute() - 60; now > m {
+				m = now / 60 * 60
+			}
+		}
+		g.ScrollToMinute(m)
 	}
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 
 	if len(g.l.Cols) == 0 {
 		textIn(gtx, a.th, image.Rectangle{Max: size}, gtx.Dp(24), 16,
-			"На этот день никто не отмечен. Отметьте участников над сеткой.", colMuted, 3, false, text.Middle)
+			T("Nobody is marked for this day. Mark members above the grid."), colMuted, 3, false, text.Middle)
 		return layout.Dimensions{Size: size}
 	}
 
@@ -342,6 +350,20 @@ func (g *gridView) drawBody(gtx layout.Context, a *appUI) {
 				}
 			}
 		}
+	}
+
+	// линия «сейчас» — только в сегодняшнем дне; кадр обновится в начале следующей минуты
+	if a.pl.Day.Date == today() {
+		now := time.Now()
+		if m := now.Hour()*60 + now.Minute(); m >= l.Start && m <= l.End {
+			t := l.TimePx(m) + l.SlotPx*float32(now.Second())/60/float32(l.Step)
+			w := float32(gtx.Dp(2))
+			fillRect(ops, irect(l.RectTP(t-w/2, t+w/2, 0, pl)), colBrand80)
+			d := float32(gtx.Dp(8))
+			box(ops, irect(l.RectTP(t-d/2, t+d/2, 0, d)), gtx.Dp(4), colBrand80, colBrand80, 0)
+		}
+		next := now.Truncate(time.Minute).Add(time.Minute)
+		gtx.Execute(op.InvalidateCmd{At: next})
 	}
 
 	// рамка (в процессе) и новое событие, ожидающее названия
@@ -608,4 +630,9 @@ func joinNames(a *appUI, ids []model.PersonID) string {
 		s = append(s, a.pl.Family.Name(id))
 	}
 	return strings.Join(s, ", ")
+}
+
+func nowMinute() int {
+	n := time.Now()
+	return n.Hour()*60 + n.Minute()
 }

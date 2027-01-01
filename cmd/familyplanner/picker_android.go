@@ -74,7 +74,7 @@ import (
 
 func pickerAvailable() bool { return true }
 
-func folderHint() string { return "/storage/emulated/0/Sync/Семья" }
+func folderHint() string { return T("/storage/emulated/0/Sync/Family") }
 
 // javaCall передаёт и получает JSON только из ASCII (\uXXXX): JNI работает с «modified UTF-8».
 func javaCall(method string, arg any) (json.RawMessage, error) {
@@ -85,7 +85,7 @@ func javaCall(method string, arg any) (json.RawMessage, error) {
 	defer C.free(unsafe.Pointer(ca))
 	r := C.fp_call(C.uintptr_t(app.JavaVM()), C.uintptr_t(app.AppContext()), cm, ca)
 	if r == nil {
-		return nil, errors.New("ошибка вызова Android API")
+		return nil, errors.New(T("Android API call failed"))
 	}
 	defer C.free(unsafe.Pointer(r))
 	return json.RawMessage(C.GoString(r)), nil
@@ -121,7 +121,7 @@ func pickFolder() (string, error) {
 		case "cancel":
 			return "", nil
 		default:
-			return "", errors.New(st.Message)
+			return "", errors.New(T(st.Message))
 		}
 	}
 }

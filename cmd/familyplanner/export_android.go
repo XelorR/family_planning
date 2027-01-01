@@ -5,6 +5,8 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 )
 
 // saveDirs — общая папка «Download» (нужен доступ к файлам, который приложение
@@ -33,13 +35,46 @@ func printPDF(path, name string, landscape bool) error {
 	if err != nil {
 		return err
 	}
-	var r struct{ State, Message string }
+	var r struct{ State, Message, Detail string }
 	if json.Unmarshal(raw, &r) == nil && r.State == "error" {
-		return errors.New(r.Message)
+		return errors.New(javaErr(r.Message, r.Detail))
 	}
 	return nil
 }
 
+func javaErr(msg, detail string) string {
+	if detail != "" {
+		return T(msg) + ": " + detail
+	}
+	return T(msg)
+}
+
+// platformSave — Android 10+: PDF сразу в общую папку Download через MediaStore.
+// Разрешения на файлы для этого не нужны (важно для сборки Google Play).
+func platformSave(name string, b []byte) (string, bool, error) {
+	dir := printCacheDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", false, nil
+	}
+	tmp := filepath.Join(dir, name)
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return "", false, nil
+	}
+	defer os.Remove(tmp)
+	raw, err := javaCall("saveDownload", map[string]string{"path": tmp, "name": name})
+	if err != nil {
+		return "", false, nil
+	}
+	var r struct{ State, Path, Message, Detail string }
+	if json.Unmarshal(raw, &r) != nil || r.State == "unsupported" {
+		return "", false, nil // Android 8–9: обычная запись в папку
+	}
+	if r.State != "ok" {
+		return "", true, errors.New(javaErr(r.Message, r.Detail))
+	}
+	return r.Path, true, nil
+}
+
 func printHint() string {
-	return "Открыт системный диалог печати. Там же можно выбрать «Сохранить как PDF»."
+	return T("The system print dialog is open. You can also choose “Save as PDF” there.")
 }

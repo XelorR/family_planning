@@ -1,0 +1,27 @@
+# Рецепт для репозитория fdroiddata (metadata/app.familyplanner.yml).
+# Перед отправкой: SourceCode/IssueTracker, тег vX.Y.Z в репозитории.
+Categories:
+  - Time
+License: GPL-3.0-only
+AuthorName: Family Planner
+SourceCode: https://github.com/familyplanner/family-planner
+IssueTracker: https://github.com/familyplanner/family-planner/issues
+AutoName: Family Planner
+RepoType: git
+Repo: https://github.com/familyplanner/family-planner.git
+
+Builds:
+  - versionName: 0.2.0
+    versionCode: 200
+    commit: v0.2.0
+    sudo:
+      - apt-get update
+      - apt-get install -y openjdk-17-jdk-headless
+    output: dist/fdroid/FamilyPlanner-$$VERSION$$-unsigned.apk
+    build: ./build.sh --fdroid --no-tests
+    ndk: r27c
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 0.2.0
+CurrentVersionCode: 200

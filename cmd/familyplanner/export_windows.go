@@ -39,6 +39,8 @@ func saveDirs() []string {
 
 func afterSave(string) {}
 
+func platformSave(string, []byte) (string, bool, error) { return "", false, nil }
+
 // printPDF открывает лист в программе просмотра PDF по умолчанию (обычно Edge).
 func printPDF(path, _ string, _ bool) error {
 	verb, _ := syscall.UTF16PtrFromString("open")
@@ -48,11 +50,11 @@ func printPDF(path, _ string, _ bool) error {
 	}
 	r, _, _ := procShellExecute.Call(0, uintptr(unsafe.Pointer(verb)), uintptr(unsafe.Pointer(file)), 0, 0, 1)
 	if r <= 32 {
-		return errors.New("Не удалось открыть PDF: нет программы для просмотра PDF. Файл: " + path)
+		return errors.New(T("Could not open the PDF: no PDF viewer. File:") + " " + path)
 	}
 	return nil
 }
 
 func printHint() string {
-	return "Лист открыт в программе просмотра PDF — напечатайте его оттуда (Ctrl+P), масштаб «Фактический размер» / 100 %."
+	return T("The sheet is open in the PDF viewer — print it from there (Ctrl+P), scale “Actual size” / 100%.")
 }

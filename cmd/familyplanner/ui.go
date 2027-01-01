@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"image"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,9 +17,16 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
+	"familyplanner/internal/i18n"
 	"familyplanner/internal/model"
 	"familyplanner/internal/planner"
-	"familyplanner/internal/store"
+	"familyplanner/internal/rtsync"
+)
+
+// T, F — короткие имена для перевода строк интерфейса.
+var (
+	T = i18n.T
+	F = i18n.F
 )
 
 type panelKind uint8
@@ -63,6 +69,8 @@ type appUI struct {
 
 	flashMsg   string
 	flashUntil time.Time
+	asyncMu    sync.Mutex
+	asyncMsg   string // сообщение из фоновой горутины (показать в ближайшем кадре)
 
 	// верхняя панель
 	btnPrev, btnToday, btnNext, btnUndo, btnRedo, btnView, btnPeople, btnSettings, btnPrintTop widget.Clickable
@@ -91,6 +99,17 @@ type appUI struct {
 	picking           bool
 	picked            *string
 	pickErr           string
+	focusFolder       bool
+	// строка «изменения не сохраняются»
+	btnNoticePick widget.Clickable
+	// язык
+	btnLangAuto, btnLangEN, btnLangRU widget.Clickable
+	// синхронизация через сервер
+	eng                                                    *rtsync.Engine
+	syncEd, familyCodeEd                                   widget.Editor
+	btnSyncConnect, btnSyncCreate, btnSyncOff, btnCopyCode widget.Clickable
+	syncMsg                                                string
+	syncPending                                            []string
 
 	// печать
 	prn printState
@@ -102,6 +121,8 @@ func (a *appUI) initWidgets() {
 	a.folderEd = widget.Editor{SingleLine: true, Submit: true}
 	a.startEd = widget.Editor{SingleLine: true, Submit: true}
 	a.endEd = widget.Editor{SingleLine: true, Submit: true}
+	a.syncEd = widget.Editor{SingleLine: true, Submit: true}
+	a.familyCodeEd = widget.Editor{SingleLine: true, ReadOnly: true}
 	a.folderEd.SetText(a.cfg.DataDir)
 	a.presence = map[model.PersonID]*widget.Bool{}
 	a.personEd = map[model.PersonID]*widget.Editor{}
@@ -115,11 +136,29 @@ func (a *appUI) flash(msg string) {
 	time.AfterFunc(5*time.Second+50*time.Millisecond, a.w.Invalidate)
 }
 
+// flashErr — ошибка планировщика: тексты ошибок — ключи перевода.
+func (a *appUI) flashErr(err error) { a.flash(T(err.Error())) }
+
+// asyncFlash — сообщение из фоновой горутины.
+func (a *appUI) asyncFlash(msg string) {
+	a.asyncMu.Lock()
+	a.asyncMsg = msg
+	a.asyncMu.Unlock()
+	a.w.Invalidate()
+}
+
 // ---------------------------------------------------------------- кадр
 
 func (a *appUI) Layout(gtx layout.Context) layout.Dimensions {
 	paint.Fill(gtx.Ops, colWhite)
+	a.asyncMu.Lock()
+	if a.asyncMsg != "" {
+		a.flash(a.asyncMsg)
+		a.asyncMsg = ""
+	}
+	a.asyncMu.Unlock()
 	a.processExternal()
+	a.processSync()
 	a.processPick()
 	a.handleKeys(gtx)
 	a.handleTopButtons(gtx)
@@ -130,6 +169,7 @@ func (a *appUI) Layout(gtx layout.Context) layout.Dimensions {
 	narrow := gtx.Constraints.Max.X < gtx.Dp(760)
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.topBar(gtx, narrow) }),
+		layout.Rigid(a.storageNotice),
 		layout.Rigid(a.peopleChips),
 		layout.Rigid(a.banner),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
@@ -158,7 +198,7 @@ func (a *appUI) processExternal() {
 		if a.pl.Day.EventIndex(a.selected) < 0 {
 			a.selected = ""
 		}
-		a.flash("Данные обновлены с другого устройства")
+		a.flash(T("Data updated from another device"))
 	}
 }
 
@@ -258,7 +298,7 @@ func (a *appUI) redo() {
 
 func (a *appUI) deleteSelected() {
 	if err := a.pl.DeleteEvent(a.selected); err != nil {
-		a.flash(err.Error())
+		a.flashErr(err)
 		return
 	}
 	a.selected = ""
@@ -303,7 +343,7 @@ func (a *appUI) commitNaming(title string) {
 	if n.create {
 		id, err := a.pl.CreateEvent(title, n.start, n.end, n.people)
 		if err != nil {
-			a.flash(err.Error())
+			a.flashErr(err)
 			return
 		}
 		a.selected = id
@@ -316,7 +356,7 @@ func (a *appUI) commitNaming(title string) {
 	e := a.pl.Day.Events[i].Clone()
 	e.Title = title
 	if err := a.pl.UpdateEvent(e); err != nil {
-		a.flash(err.Error())
+		a.flashErr(err)
 	}
 }
 
@@ -390,7 +430,7 @@ func (a *appUI) topBar(gtx layout.Context, narrow bool) layout.Dimensions {
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.button(gtx, &a.btnPrev, "‹", false, true) }),
 			space(4),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.button(gtx, &a.btnToday, "Сегодня", false, a.pl.Day.Date != today())
+				return a.button(gtx, &a.btnToday, T("Today"), false, a.pl.Day.Date != today())
 			}),
 			space(4),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.button(gtx, &a.btnNext, "›", false, true) }),
@@ -404,29 +444,29 @@ func (a *appUI) topBar(gtx layout.Context, narrow bool) layout.Dimensions {
 			}),
 		)
 	}
-	view := "↔ Повернуть"
+	view := "↔ " + T("Rotate")
 	history := []layout.FlexChild{
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return a.button(gtx, &a.btnUndo, "Отменить", false, a.pl.CanUndo())
+			return a.button(gtx, &a.btnUndo, T("Undo"), false, a.pl.CanUndo())
 		}),
 		space(4),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return a.button(gtx, &a.btnRedo, "Повторить", false, a.pl.CanRedo())
+			return a.button(gtx, &a.btnRedo, T("Redo"), false, a.pl.CanRedo())
 		}),
 		space(12),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.button(gtx, &a.btnView, view, false, true) }),
 	}
 	panels := []layout.FlexChild{
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return a.button(gtx, &a.btnPeople, "Участники", a.panel == panelPeople, true)
+			return a.button(gtx, &a.btnPeople, T("Members"), a.panel == panelPeople, true)
 		}),
 		space(4),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return a.button(gtx, &a.btnPrintTop, "Печать", a.panel == panelPrint, true)
+			return a.button(gtx, &a.btnPrintTop, T("Print"), a.panel == panelPrint, true)
 		}),
 		space(4),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return a.button(gtx, &a.btnSettings, "Настройки", a.panel == panelSettings, true)
+			return a.button(gtx, &a.btnSettings, T("Settings"), a.panel == panelSettings, true)
 		}),
 	}
 	row := func(children []layout.FlexChild) layout.Widget {
@@ -466,7 +506,7 @@ func (a *appUI) peopleChips(gtx layout.Context) layout.Dimensions {
 		}
 		if b.Update(gtx) {
 			if err := a.pl.SetPresent(id, b.Value); err != nil {
-				a.flash(err.Error())
+				a.flashErr(err)
 			}
 		}
 		b.Value = a.pl.Day.Present(id)
@@ -490,8 +530,6 @@ func (a *appUI) banner(gtx layout.Context) layout.Dimensions {
 		msg = a.flashMsg
 	case a.pl.Notice != "":
 		msg = a.pl.Notice
-	case a.pl.Store() == nil && a.panel != panelSettings:
-		msg = "Папка данных не выбрана — изменения не сохраняются. Откройте «Настройки»."
 	}
 	if msg == "" {
 		return layout.Dimensions{}
@@ -557,16 +595,14 @@ func (a *appUI) nameBar(gtx layout.Context) layout.Dimensions {
 		return layout.Dimensions{}
 	}
 	n := a.naming
-	label := "Новое событие"
+	label := T("Rename")
 	if n.create {
 		label = fmt.Sprintf("%s · %s", model.FormatRange(n.start, n.end, a.pl.Settings.Clock24), joinNames(a, n.people))
-	} else {
-		label = "Переименовать"
 	}
 	return a.barFrame(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				l := material.Body2(a.th, label+"   ·   Enter — сохранить, Esc — отмена")
+				l := material.Body2(a.th, label+"   ·   "+T("Enter — save, Esc — cancel"))
 				l.Color = colMuted
 				l.MaxLines = 1
 				return l.Layout(gtx)
@@ -574,14 +610,14 @@ func (a *appUI) nameBar(gtx layout.Context) layout.Dimensions {
 			layout.Rigid(layout.Spacer{Height: 6}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return a.editorBox(gtx, &a.nameEd, "Название") }),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return a.editorBox(gtx, &a.nameEd, T("Title")) }),
 					space(8),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return a.button(gtx, &a.btnNameOK, "Сохранить", true, true)
+						return a.button(gtx, &a.btnNameOK, T("Save"), true, true)
 					}),
 					space(4),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return a.button(gtx, &a.btnNameCancel, "Отмена", false, true)
+						return a.button(gtx, &a.btnNameCancel, T("Cancel"), false, true)
 					}),
 				)
 			}),
@@ -605,7 +641,7 @@ func (a *appUI) selectionBar(gtx layout.Context) layout.Dimensions {
 	e := a.pl.Day.Events[i]
 	info := fmt.Sprintf("%s   %s · %s", e.Title, model.FormatRange(e.Start, e.End, a.pl.Settings.Clock24), joinNames(a, e.People))
 	if model.Conflicts(a.pl.Day)[e.ID] {
-		info += "   · пересекается с другим делом"
+		info += "   · " + T("overlaps with another activity")
 	}
 	return a.barFrame(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -616,11 +652,11 @@ func (a *appUI) selectionBar(gtx layout.Context) layout.Dimensions {
 			}),
 			space(8),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.button(gtx, &a.btnRename, "Переименовать", false, a.pl.ReadOnly == "")
+				return a.button(gtx, &a.btnRename, T("Rename"), false, a.pl.ReadOnly == "")
 			}),
 			space(4),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.button(gtx, &a.btnDelete, "Удалить", false, a.pl.ReadOnly == "")
+				return a.button(gtx, &a.btnDelete, T("Delete"), false, a.pl.ReadOnly == "")
 			}),
 		)
 	})
@@ -666,7 +702,7 @@ func (a *appUI) peoplePanel(gtx layout.Context) layout.Dimensions {
 	}
 	people := a.pl.Family.People
 	rows := []layout.Widget{
-		a.heading("Участники", "Имя меняется по Enter. Архив скрывает участника из новых дней; его события сохраняются."),
+		a.heading(T("Members"), T("Press Enter to rename. Archiving hides a member from new days; their events are kept.")),
 	}
 	for _, p := range people {
 		p := p
@@ -683,7 +719,7 @@ func (a *appUI) peoplePanel(gtx layout.Context) layout.Dimensions {
 			}
 			if s, ok := ev.(widget.SubmitEvent); ok {
 				if err := a.pl.RenamePerson(p.ID, s.Text); err != nil {
-					a.flash(err.Error())
+					a.flashErr(err)
 				}
 			}
 		}
@@ -693,16 +729,16 @@ func (a *appUI) peoplePanel(gtx layout.Context) layout.Dimensions {
 		arch := a.personArch[p.ID]
 		if arch.Clicked(gtx) {
 			if err := a.pl.ArchivePerson(p.ID, !p.Archived); err != nil {
-				a.flash(err.Error())
+				a.flashErr(err)
 			}
 		}
-		label := "В архив"
+		label := T("Archive")
 		if p.Archived {
-			label = "Вернуть"
+			label = T("Restore")
 		}
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return a.editorBox(gtx, ed, "Имя") }),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return a.editorBox(gtx, ed, T("Name")) }),
 				space(8),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.button(gtx, arch, label, false, true) }),
 			)
@@ -712,16 +748,16 @@ func (a *appUI) peoplePanel(gtx layout.Context) layout.Dimensions {
 		func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return a.editorBox(gtx, &a.addEd, "Новый участник")
+					return a.editorBox(gtx, &a.addEd, T("New member"))
 				}),
 				space(8),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return a.button(gtx, &a.btnAdd, "Добавить", true, true)
+					return a.button(gtx, &a.btnAdd, T("Add"), true, true)
 				}),
 			)
 		},
 		func(gtx layout.Context) layout.Dimensions {
-			return a.button(gtx, &a.btnClose, "Готово", false, true)
+			return a.button(gtx, &a.btnClose, T("Done"), false, true)
 		},
 	)
 	return a.panelList(gtx, rows)
@@ -729,173 +765,10 @@ func (a *appUI) peoplePanel(gtx layout.Context) layout.Dimensions {
 
 func (a *appUI) addPerson() {
 	if _, err := a.pl.AddPerson(a.addEd.Text()); err != nil {
-		a.flash(err.Error())
+		a.flashErr(err)
 		return
 	}
 	a.addEd.SetText("")
-}
-
-// ---------------------------------------------------------------- панель «Настройки»
-
-func (a *appUI) settingsPanel(gtx layout.Context) layout.Dimensions {
-	for {
-		ev, ok := a.folderEd.Update(gtx)
-		if !ok {
-			break
-		}
-		if _, ok := ev.(widget.SubmitEvent); ok {
-			a.applyFolder(a.folderEd.Text())
-		}
-	}
-	if a.btnApply.Clicked(gtx) {
-		a.applyFolder(a.folderEd.Text())
-	}
-	if a.btnPick.Clicked(gtx) {
-		a.startPick()
-	}
-	if a.btnClose.Clicked(gtx) {
-		a.panel = panelNone
-	}
-	s := a.pl.Settings
-	if !gtx.Focused(&a.startEd) && !gtx.Focused(&a.endEd) {
-		if a.startEd.Text() == "" {
-			a.startEd.SetText(strconv.Itoa(s.DayStart / 60))
-		}
-		if a.endEd.Text() == "" {
-			a.endEd.SetText(strconv.Itoa(s.DayEnd / 60))
-		}
-	}
-	for _, ed := range []*widget.Editor{&a.startEd, &a.endEd} {
-		for {
-			ev, ok := ed.Update(gtx)
-			if !ok {
-				break
-			}
-			if _, ok := ev.(widget.SubmitEvent); ok {
-				a.applyRange()
-			}
-		}
-	}
-	if a.btnRange.Clicked(gtx) {
-		a.applyRange()
-	}
-	if a.btnClock.Clicked(gtx) {
-		s := a.pl.Settings
-		s.Clock24 = !s.Clock24
-		a.pl.SetSettings(s)
-	}
-
-	a.pickMu.Lock()
-	picking := a.picking
-	a.pickMu.Unlock()
-
-	folder := "не выбрана — данные хранятся только до закрытия программы"
-	if st := a.pl.Store(); st != nil {
-		folder = st.Root
-	}
-	start := "…"
-	if a.firstFrame > 0 {
-		src := "от старта процесса"
-		if !a.startFromOS {
-			src = "от инициализации Go"
-		}
-		start = fmt.Sprintf("%d мс до первого кадра (%s)", a.firstFrame.Milliseconds(), src)
-	}
-	rows := []layout.Widget{
-		a.heading("Папка данных", "Папка, которую синхронизирует Syncthing. Каждый день — отдельный файл JSON."),
-		func(gtx layout.Context) layout.Dimensions { return a.editorBox(gtx, &a.folderEd, folderHint()) },
-		func(gtx layout.Context) layout.Dimensions {
-			children := []layout.FlexChild{
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return a.button(gtx, &a.btnApply, "Применить", true, true)
-				}),
-			}
-			if pickerAvailable() {
-				label := "Выбрать…"
-				if picking {
-					label = "Выбор…"
-				}
-				children = append(children, space(6),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.button(gtx, &a.btnPick, label, false, !picking) }))
-			}
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
-		},
-		a.note("Сейчас: " + folder),
-	}
-	if a.folderStatus != "" {
-		rows = append(rows, a.noteColor(a.folderStatus, colBad))
-	}
-	rows = append(rows,
-		a.heading("Сетка дня", "Часы начала и конца. События вне диапазона не теряются: сетка расширяется."),
-		func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints.Max.X = gtx.Dp(90)
-					return a.editorBox(gtx, &a.startEd, "7")
-				}),
-				space(8),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return material.Body1(a.th, "—").Layout(gtx) }),
-				space(8),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints.Max.X = gtx.Dp(90)
-					return a.editorBox(gtx, &a.endEd, "21")
-				}),
-				space(8),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return a.button(gtx, &a.btnRange, "Применить", false, true)
-				}),
-			)
-		},
-		a.heading("Формат времени", "12 часов с AM/PM проще для детей: «3 PM» вместо «15:00». Действует на экран и печать на всех устройствах."),
-		func(gtx layout.Context) layout.Dimensions {
-			h24 := a.pl.Settings.Clock24
-			label := "Сейчас: 12 часов (AM/PM) — переключить на 24 часа"
-			if h24 {
-				label = "Сейчас: 24 часа — переключить на 12 часов (AM/PM)"
-			}
-			return a.button(gtx, &a.btnClock, label, false, true)
-		},
-		a.heading("О программе", ""),
-		a.note(fmt.Sprintf("Версия %s · холодный старт: %s", version, start)),
-		func(gtx layout.Context) layout.Dimensions {
-			if d := keyboardDiag(); d != "" {
-				return a.note(d)(gtx)
-			}
-			return layout.Dimensions{}
-		},
-		a.note("Подсказки: рамка мышью — новое событие; на телефоне — долгое нажатие. Двойной щелчок или F2 — переименовать. Delete — удалить. Ctrl+Z / Ctrl+Shift+Z — отмена и повтор. PageUp / PageDown — соседний день. Ctrl+P — печать."),
-		func(gtx layout.Context) layout.Dimensions {
-			return a.button(gtx, &a.btnClose, "Готово", false, true)
-		},
-	)
-	return a.panelList(gtx, rows)
-}
-
-func (a *appUI) applyRange() {
-	h0, e0 := strconv.Atoi(strings.TrimSpace(a.startEd.Text()))
-	h1, e1 := strconv.Atoi(strings.TrimSpace(a.endEd.Text()))
-	if e0 != nil || e1 != nil || h0 < 0 || h1 > 24 || h1 <= h0 {
-		a.flash("Укажите часы от 0 до 24, конец позже начала")
-		return
-	}
-	s := a.pl.Settings
-	s.DayStart, s.DayEnd = h0*60, h1*60
-	a.pl.SetSettings(s)
-	a.startEd.SetText("")
-	a.endEd.SetText("")
-}
-
-func (a *appUI) applyFolder(path string) {
-	st, err := store.Open(path)
-	if err != nil {
-		a.folderStatus = err.Error()
-		return
-	}
-	a.cfg.DataDir = st.Root
-	a.cfg.save()
-	a.folderEd.SetText(st.Root)
-	a.openStore(st, a.pl.Day.Date)
-	a.flash("Папка данных: " + st.Root)
 }
 
 func (a *appUI) startPick() {
@@ -927,6 +800,7 @@ func (a *appUI) processPick() {
 	a.pickMu.Unlock()
 	if perr != "" {
 		a.folderStatus = perr
+		a.flash(perr)
 	}
 	if picked != nil {
 		a.folderEd.SetText(*picked)

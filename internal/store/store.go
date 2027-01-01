@@ -16,35 +16,56 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"familyplanner/internal/i18n"
 )
 
 // TmpPrefix — префикс временных файлов атомарной записи. Для Syncthing: (?d)~fp-*.tmp в .stignore.
 const TmpPrefix = "~fp-"
 
-var ErrBadPath = errors.New("недопустимый путь")
+// ErrBadPath — путь вне папки данных (ошибка программы или подделанные данные).
+var ErrBadPath = errors.New("invalid path")
 
 // Store — корень папки данных.
 type Store struct{ Root string }
 
 // Open проверяет, что папка существует и в неё можно писать.
 func Open(root string) (*Store, error) {
+	s, err := OpenFast(root)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Probe(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// OpenFast — только проверка, что это папка (один stat). Для холодного старта:
+// пробная запись с fsync на телефоне стоит десятки миллисекунд, её делает Probe в фоне.
+func OpenFast(root string) (*Store, error) {
 	root = filepath.Clean(strings.TrimSpace(root))
 	if root == "" || root == "." {
-		return nil, errors.New("папка не указана")
+		return nil, errors.New(i18n.T("folder is not specified"))
 	}
 	st, err := os.Stat(root)
 	if err != nil {
-		return nil, fmt.Errorf("папка недоступна: %w", err)
+		return nil, fmt.Errorf("%s: %w", i18n.T("folder is not accessible"), err)
 	}
 	if !st.IsDir() {
-		return nil, errors.New("это не папка")
+		return nil, errors.New(i18n.T("this is not a folder"))
 	}
-	probe := filepath.Join(root, ".fp-write-probe")
+	return &Store{Root: root}, nil
+}
+
+// Probe проверяет право записи пробным файлом.
+func (s *Store) Probe() error {
+	probe := filepath.Join(s.Root, ".fp-write-probe")
 	if err := WriteFileAtomic(probe, []byte("ok")); err != nil {
-		return nil, fmt.Errorf("нет права записи: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("no write permission"), err)
 	}
 	_ = os.Remove(probe)
-	return &Store{Root: root}, nil
+	return nil
 }
 
 // Resolve превращает относительный путь вида "days/2026-12-31.json" в абсолютный

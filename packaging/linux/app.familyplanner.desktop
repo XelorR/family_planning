@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Family Planner
+Name[ru]=Семейный планировщик
+Comment=Day plan for the whole family
+Comment[ru]=План дня для всей семьи
+Exec=family-planner
+Icon=app.familyplanner
+StartupWMClass=app.familyplanner
+Terminal=false
+Categories=Office;Calendar;

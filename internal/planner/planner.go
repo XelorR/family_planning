@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"familyplanner/internal/grid"
+	"familyplanner/internal/i18n"
 	"familyplanner/internal/model"
 	"familyplanner/internal/store"
 )
@@ -25,6 +26,34 @@ const (
 )
 
 func DayFile(date string) string { return "days/" + date + ".json" }
+
+// Syncer — синхронизация в реальном времени (internal/rtsync.Engine).
+// Все методы вызываются только из потока интерфейса.
+type Syncer interface {
+	// Commit: документ rel теперь выглядит как after (правка в программе или внешнее
+	// изменение файла, например от Syncthing); before — каким его видела программа
+	// до этого (nil — не знает). Отличия от базы уходят на сервер.
+	Commit(rel string, before, after []byte)
+	// Materialize — слитое состояние документа; ok=false — документа нет или
+	// он совпадает с базой (записывать нечего).
+	Materialize(rel string) (content []byte, ok bool)
+	// Accept: слитое содержимое записано и показано — оно становится базой.
+	Accept(rel string, content []byte)
+}
+
+// Synced — участвует ли файл в синхронизации в реальном времени.
+func Synced(rel string) bool {
+	if rel == peopleFile || rel == settingsFile {
+		return true
+	}
+	d, ok := strings.CutPrefix(rel, "days/")
+	d, ok2 := strings.CutSuffix(d, ".json")
+	if !ok || !ok2 || len(d) != len(model.DateLayout) {
+		return false
+	}
+	_, err := time.Parse(model.DateLayout, d)
+	return err == nil
+}
 
 // Planner — всё, что видит и меняет интерфейс.
 type Planner struct {
@@ -47,6 +76,9 @@ type Planner struct {
 	written map[string][]byte // что мы сами записали последним — чтобы не принимать своё за внешнее
 	dayOK   bool              // день загружен из файла или создан нами (можно писать)
 	now     func() time.Time
+	sync    Syncer
+	known   map[string][]byte // содержимое, которое видела программа (база для Commit)
+	mem     map[string][]byte // временный режим без папки: все дни живут до закрытия
 }
 
 type snapshot struct {
@@ -56,7 +88,7 @@ type snapshot struct {
 
 // New создаёт планировщик. st == nil — работа в памяти (папка ещё не выбрана).
 func New(st *store.Store, date string) *Planner {
-	p := &Planner{st: st, written: map[string][]byte{}, now: time.Now}
+	p := &Planner{st: st, written: map[string][]byte{}, known: map[string][]byte{}, mem: map[string][]byte{}, now: time.Now}
 	if st != nil {
 		p.saver = newSaver(st)
 	}
@@ -86,16 +118,20 @@ func (p *Planner) SaveError() string {
 // ---------------------------------------------------------------- загрузка
 
 func (p *Planner) read(rel string, v any) (found bool, err error) {
+	var b []byte
+	var ok bool
 	if p.st == nil {
-		return false, nil
+		b, ok = p.mem[rel]
+	} else {
+		b, ok, err = p.st.Read(rel)
 	}
-	b, ok, err := p.st.Read(rel)
 	if err != nil || !ok {
 		return ok, err
 	}
 	if err := json.Unmarshal(b, v); err != nil {
-		return true, fmt.Errorf("файл %s повреждён: %w", rel, err)
+		return true, fmt.Errorf("%s: %w", i18n.F("file %s is damaged", rel), err)
 	}
+	p.known[rel] = b
 	return true, nil
 }
 
@@ -104,7 +140,7 @@ func (p *Planner) loadFamily() {
 	found, err := p.read(peopleFile, &f)
 	switch {
 	case err != nil:
-		p.familyRO = err.Error() + ". Список участников показан по умолчанию, файл не перезаписывается."
+		p.familyRO = err.Error() + ". " + i18n.T("The default member list is shown; the file is not overwritten.")
 		p.Notice = p.familyRO
 		p.Family = model.DefaultFamily()
 	case !found || len(f.People) == 0:
@@ -133,10 +169,10 @@ func (p *Planner) Open(date string) {
 	found, err := p.read(DayFile(date), &d)
 	switch {
 	case err != nil:
-		p.ReadOnly = err.Error() + ". Изменения этого дня не сохраняются, файл не перезаписан."
+		p.ReadOnly = err.Error() + ". " + i18n.T("Changes to this day are not saved; the file is not overwritten.")
 		p.Day = model.NewDay(date, p.Family)
 	case found && d.Schema > model.SchemaVersion:
-		p.ReadOnly = fmt.Sprintf("День сохранён более новой версией программы (схема %d). Обновите программу.", d.Schema)
+		p.ReadOnly = i18n.F("This day was saved by a newer version of the app (schema %d). Please update the app.", d.Schema)
 		p.Day = d
 	case found:
 		if d.Events == nil {
@@ -162,7 +198,8 @@ func (p *Planner) Columns() []model.PersonID {
 
 // ---------------------------------------------------------------- изменения
 
-var ErrReadOnly = errors.New("день открыт только для чтения")
+// ErrReadOnly — правка дня, открытого только для чтения. Текст переводится при показе.
+var ErrReadOnly = errors.New("the day is open read-only")
 
 // change — общий путь любой правки: снимок для отмены, правка, сохранение.
 func (p *Planner) change(familyToo bool, fn func()) error {
@@ -218,10 +255,10 @@ func (p *Planner) newID(prefix string) string { return model.NewID(prefix, p.now
 func (p *Planner) CreateEvent(title string, start, end int, people []model.PersonID) (string, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
-		return "", errors.New("пустое название")
+		return "", errors.New(i18n.T("empty title"))
 	}
 	if end <= start || len(people) == 0 {
-		return "", errors.New("пустое событие")
+		return "", errors.New(i18n.T("empty event"))
 	}
 	id := p.newID("e")
 	err := p.change(false, func() {
@@ -235,7 +272,7 @@ func (p *Planner) CreateEvent(title string, start, end int, people []model.Perso
 func (p *Planner) UpdateEvent(e model.Event) error {
 	i := p.Day.EventIndex(e.ID)
 	if i < 0 {
-		return errors.New("событие не найдено")
+		return errors.New(i18n.T("event not found"))
 	}
 	if sameJSON(p.Day.Events[i], e) {
 		return nil // без лишней записи и пункта отмены
@@ -297,7 +334,7 @@ func (p *Planner) MoveColumn(from, to int) error {
 func (p *Planner) AddPerson(name string) (model.PersonID, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return "", errors.New("пустое имя")
+		return "", errors.New(i18n.T("empty name"))
 	}
 	id := model.PersonID(p.newID("p"))
 	err := p.change(true, func() {
@@ -310,7 +347,7 @@ func (p *Planner) AddPerson(name string) (model.PersonID, error) {
 func (p *Planner) RenamePerson(id model.PersonID, name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return errors.New("пустое имя")
+		return errors.New(i18n.T("empty name"))
 	}
 	return p.changePerson(id, func(q *model.Person) { q.Name = name })
 }
@@ -331,7 +368,7 @@ func (p *Planner) changePerson(id model.PersonID, fn func(*model.Person)) error 
 			return p.change(true, func() { p.Family.People[i] = next })
 		}
 	}
-	return errors.New("участник не найден")
+	return errors.New(i18n.T("member not found"))
 }
 
 // ---------------------------------------------------------------- запись
@@ -357,7 +394,13 @@ func (p *Planner) save(rel string, v any) {
 	p.written[rel] = b
 	if p.saver != nil {
 		p.saver.put(rel, b)
+	} else if p.st == nil {
+		p.mem[rel] = b
 	}
+	if p.sync != nil && Synced(rel) {
+		p.sync.Commit(rel, p.known[rel], b)
+	}
+	p.known[rel] = b
 }
 
 // Flush дожидается записи всего, что поставлено в очередь (для тестов и выхода).
@@ -376,6 +419,18 @@ func (p *Planner) External(paths []string) bool {
 		return false
 	}
 	changed := false
+	if p.sync != nil {
+		// Изменения файлов извне (Syncthing, правка руками) — тоже правки: отправляем их.
+		for _, rel := range paths {
+			if !Synced(rel) || p.isOwnWrite(rel) {
+				continue
+			}
+			if b, ok, err := p.st.Read(rel); err == nil && ok && json.Valid(b) {
+				p.sync.Commit(rel, p.known[rel], b)
+				p.known[rel] = b
+			}
+		}
+	}
 	for _, rel := range paths {
 		switch rel {
 		case DayFile(p.Day.Date):
@@ -470,7 +525,7 @@ func (s *saver) loop() {
 		s.mu.Lock()
 		delete(s.busy, rel)
 		if err != nil {
-			s.lastErr = fmt.Sprintf("Не удалось сохранить %s: %v", rel, err)
+			s.lastErr = i18n.F("Could not save %s: %v", rel, err)
 		}
 		s.cond.Broadcast()
 	}
@@ -509,4 +564,91 @@ func (p *Planner) SetSettings(s grid.Settings) {
 	}
 	p.Settings = s
 	p.save(settingsFile, s)
+}
+
+// ---------------------------------------------------------------- синхронизация в реальном времени
+
+// SetSync подключает (или отключает при nil) синхронизацию в реальном времени.
+func (p *Planner) SetSync(s Syncer) { p.sync = s }
+
+// Reconcile записывает и показывает слитое состояние документов rels (пришли
+// правки с других устройств). Возвращает true, если изменилось видимое.
+// Повреждённые файлы и файлы новой схемы не перезаписываются — как и при ручной правке.
+func (p *Planner) Reconcile(rels []string) bool {
+	if p.sync == nil {
+		return false
+	}
+	changed := false
+	for _, rel := range rels {
+		m, ok := p.sync.Materialize(rel)
+		if !ok {
+			continue
+		}
+		open := rel == DayFile(p.Day.Date)
+		if (open && p.ReadOnly != "") || (rel == peopleFile && p.familyRO != "") {
+			continue
+		}
+		if bytes.Equal(p.written[rel], m) {
+			p.sync.Accept(rel, m)
+			continue
+		}
+		switch {
+		case open:
+			var d model.Day
+			if json.Unmarshal(m, &d) != nil {
+				continue
+			}
+			if d.Schema > model.SchemaVersion {
+				continue // прочитает более новая версия программы; у нас файл не трогаем
+			}
+			if d.Events == nil {
+				d.Events = []model.Event{}
+			}
+			d.Date = p.Day.Date
+			if !sameJSON(d, p.Day) {
+				p.Day = d
+				p.undo, p.redo = nil, nil // история относится к версии дня, которой больше нет
+				changed = true
+			}
+		case rel == peopleFile:
+			var f model.Family
+			if json.Unmarshal(m, &f) != nil || len(f.People) == 0 {
+				continue
+			}
+			if !sameJSON(f, p.Family) {
+				p.Family = f
+				changed = true
+			}
+		case rel == settingsFile:
+			s := grid.DefaultSettings()
+			if json.Unmarshal(m, &s) != nil {
+				continue
+			}
+			if s = s.Normalize(); s != p.Settings {
+				p.Settings = s
+				changed = true
+			}
+		default:
+			var v map[string]any
+			if json.Unmarshal(m, &v) != nil {
+				continue
+			}
+		}
+		p.written[rel], p.known[rel] = m, m
+		if p.saver != nil {
+			p.saver.put(rel, m)
+		}
+		p.sync.Accept(rel, m)
+	}
+	return changed
+}
+
+// MemoryDocs — всё, что записано во временном режиме (без папки): при выборе папки
+// это переносится в неё, а не теряется.
+func (p *Planner) MemoryDocs() map[string][]byte {
+	out := make(map[string][]byte, len(p.mem))
+	for k, v := range p.mem {
+		out[k] = v
+	}
+	return out
 }

@@ -42,6 +42,8 @@ func saveDirs() []string {
 
 func afterSave(string) {}
 
+func platformSave(string, []byte) (string, bool, error) { return "", false, nil }
+
 // printPDF открывает лист в программе просмотра PDF по умолчанию: печать — оттуда,
 // через системный диалог (выбор принтера, двусторонняя печать и т. п.).
 func printPDF(path, _ string, _ bool) error {
@@ -54,9 +56,9 @@ func printPDF(path, _ string, _ bool) error {
 			}
 		}
 	}
-	return errors.New("Не найдена программа для открытия PDF (xdg-open). Файл: " + path)
+	return errors.New(T("No program to open the PDF (xdg-open). File:") + " " + path)
 }
 
 func printHint() string {
-	return "Лист открыт в программе просмотра PDF — напечатайте его оттуда (Ctrl+P), масштаб 100 %."
+	return T("The sheet is open in the PDF viewer — print it from there (Ctrl+P), scale 100%.")
 }

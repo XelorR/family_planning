@@ -3,7 +3,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,12 +39,11 @@ func keyboardDiag() string {
 			}
 		}
 	}
-	running := "не найден"
+	running := T("not found")
 	if len(ims) > 0 {
 		running = strings.Join(ims, ", ")
 	}
-	return fmt.Sprintf("Клавиатура: окно через %s · сессия %s · окружение %s · метод ввода: %s · "+
-		"GTK_IM_MODULE=%s QT_IM_MODULE=%s XMODIFIERS=%s",
+	return F("Keyboard: window via %s · session %s · desktop %s · input method: %s · GTK_IM_MODULE=%s QT_IM_MODULE=%s XMODIFIERS=%s",
 		backend, env("XDG_SESSION_TYPE"), env("XDG_CURRENT_DESKTOP"), running,
 		env("GTK_IM_MODULE"), env("QT_IM_MODULE"), env("XMODIFIERS"))
 }

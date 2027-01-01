@@ -1,0 +1,6 @@
+A day grid with family members in columns. Drag a frame to create one event for several people at once, move and resize it, undo any step.
+
+• Print a black-and-white A4 sheet with a checkbox for each event.
+• Data stays yours: plain JSON files in a folder synced by Syncthing.
+• Optional real-time sync through your own server, encrypted on the device — the server only stores ciphertext.
+• English and Russian.

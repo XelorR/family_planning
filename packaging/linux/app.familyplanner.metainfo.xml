@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.familyplanner</id>
+  <name>Family Planner</name>
+  <name xml:lang="ru">Семейный планировщик</name>
+  <summary>Day plan for the whole family</summary>
+  <summary xml:lang="ru">План дня для всей семьи</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <description>
+    <p>A day grid with family members in columns. Drag a frame to create one event for several people; print a black-and-white A4 sheet. Data is plain JSON files in a folder synced by Syncthing, with optional end-to-end encrypted real-time sync through your own server.</p>
+  </description>
+  <launchable type="desktop-id">app.familyplanner.desktop</launchable>
+  <releases><release version="@VERSION@"/></releases>
+  <content_rating type="oars-1.1"/>
+</component>

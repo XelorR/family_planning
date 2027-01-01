@@ -4,16 +4,27 @@ Go + Gio: нативный интерфейс, рисуется видеокар
 
 ## Сборка
 ```
-./build.sh --pin            # один раз при наличии сети: версии + sha256 → закоммитить tools.lock, go.mod, go.sum
-./build.sh                  # тесты ядра + Linux, Android, Windows → dist/
-./build.sh --only linux|android|windows
+./build.sh  (Linux, macOS)   |   build.cmd  (Windows)
+  --pin                 один раз: версии и sha256 → закоммитить tools.lock, go.mod, go.sum
+  (без параметров)      тесты + Android + текущая платформа (Linux/Windows x86-64, macOS arm64)
+  --only linux,windows,macos,android,server
+  --arch x86-64,arm,ppc | all
+  --all                 все платформы и архитектуры; невозможное на этой машине — «ПРОПУСК»
+  --package deb,rpm,arch,flatpak,zip,winget,scoop,dmg,aab    --package-all
+  --play                .aab для Google Play        --fdroid   неподписанный APK для F-Droid
+  --dry-run             показать план
 ```
-- **Дистрибутивы:** Ubuntu, Debian, Fedora, openSUSE Tumbleweed, Arch, CachyOS (и производные — по `ID_LIKE`).
-- **Системные пакеты** нужны только для `linux`, по официальному списку Gio (gioui.org/doc/install/linux): Wayland, X11, xkbcommon, EGL, GLES, libXcursor, заголовки Vulkan. Скрипт проверяет наличие через `command -v`, `pkg-config --cflags --libs` и пробную компиляцию. Если чего-то нет, показывает одну команду `sudo apt-get|dnf|zypper|pacman …` и спрашивает `[y/N]`. Когда всё установлено, sudo не вызывается. Без терминала — только с `--install-system-deps`.
-- **Скачанное.** Всё скачанное лежит в `.tools/`: Go, gogio, модули, JDK, Android SDK и NDK, кэши.
-- **Перед сборкой** запускаются тесты ядра (`--no-tests` — пропустить). Если тесты упали, платформы не собираются.
-- **Ресурсы Windows (`.syso`)** скрипт вычищает из `cmd/familyplanner` до и после каждого шага: из-за точек в имени Go подкладывал их в сборку Android.
-- **Ключ APK** — `${XDG_DATA_HOME:-~/.local/share}/family-planner-signing/` (или `FP_SIGNING_DIR`). Создаётся один раз. **Сделайте резервную копию.**
+- Скрипты только ставят закреплённый Go в `.tools/` и запускают общий сборщик `tools/fpbuild` (Go). `build.sh` работает и с bash 3.2 macOS; `build.cmd` — на curl/tar/certutil, без PowerShell.
+- **Linux другой архитектуры** (arm64, ppc64le) и Linux с macOS/Windows — в контейнере podman/docker (Debian 12 multiarch, glibc ≥ 2.36). **macOS** — только на Mac с Xcode CLT; Intel и ARM собираются с любого Mac.
+- **deb, rpm, Arch** пишутся самим сборщиком (dpkg/rpmbuild/makepkg не нужны); зависимости берутся из ELF-файла программы. **flatpak** — через flatpak-builder. **winget/scoop** — манифесты с sha256; адрес выкладки — `FP_RELEASE_URL`.
+- **Ключи:** APK — `release.p12`, Play — `upload.p12` в `FP_SIGNING_DIR` (Linux по умолчанию прежний `~/.local/share/family-planner-signing`). **Сделайте резервную копию.**
+- Магазины: `packaging/play/README.md`, `packaging/fdroid/app.familyplanner.yml`, тексты — `fastlane/metadata/android/`.
+
+## Синхронизация в реальном времени (0.2)
+- Дополняет Syncthing. Сервер: `./build.sh --only server` → `fpsync-server`; при запуске печатает **код сервера**. На первом устройстве: «Настройки → Синхронизация → вставить код → Создать семью», на остальных — вставить **код семьи**.
+- Каждое поле события сливается отдельно (CRDT): одновременные правки разных полей не конфликтуют; при правке одного поля побеждает последняя.
+- Шифрование на устройстве (AES-256-GCM), канал TLS 1.3 с закреплённым отпечатком сертификата. Сервер хранит только шифротекст. Код семьи — секрет.
+- Android: появилось разрешение INTERNET (используется только для синхронизации).
 
 ## Что умеет (этап 2)
 - **Сетка дня.**
@@ -86,3 +97,7 @@ Go + Gio: нативный интерфейс, рисуется видеокар
 
 ## Syncthing
 Временные файлы записи — `~fp-*.tmp`. Добавьте в `.stignore`: `(?d)~fp-*.tmp`.
+
+## Лицензия
+GNU General Public License v3.0 (`GPL-3.0-only`), полный текст — `LICENSE`.
+Встроенный шрифт DejaVu Sans — под своей свободной лицензией: `internal/fonts/LICENSE-DejaVu.txt`.

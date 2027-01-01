@@ -81,9 +81,9 @@ func (a *appUI) buildSheet() sheet.Page {
 
 func (a *appUI) pdfName() string {
 	o := a.printOptions()
-	kind := "План"
+	kind := T("Plan")
 	if o.Blank {
-		kind = "Шаблон"
+		kind = T("Template")
 	}
 	return fmt.Sprintf("%s %s (%s).pdf", kind, a.pl.Day.Date, o.Orientation)
 }
@@ -105,16 +105,16 @@ func (a *appUI) runPrintJob(toPrinter bool) {
 		msg, isErr := func() (string, bool) {
 			b, err := pdf.Write(page, title)
 			if err != nil {
-				return "Не удалось построить PDF: " + err.Error(), true
+				return T("Could not build the PDF:") + " " + err.Error(), true
 			}
 			if toPrinter {
 				dir := printCacheDir()
 				if err := os.MkdirAll(dir, 0o755); err != nil {
-					return "Не удалось подготовить файл для печати: " + err.Error(), true
+					return T("Could not prepare the file for printing:") + " " + err.Error(), true
 				}
 				path := filepath.Join(dir, name)
 				if err := store.WriteFileAtomic(path, b); err != nil {
-					return "Не удалось подготовить файл для печати: " + err.Error(), true
+					return T("Could not prepare the file for printing:") + " " + err.Error(), true
 				}
 				if err := printPDF(path, name, landscape); err != nil {
 					return err.Error(), true
@@ -123,9 +123,9 @@ func (a *appUI) runPrintJob(toPrinter bool) {
 			}
 			path, err := savePDF(name, b)
 			if err != nil {
-				return "Не удалось сохранить PDF: " + err.Error(), true
+				return T("Could not save the PDF:") + " " + err.Error(), true
 			}
-			return "PDF сохранён: " + path, false
+			return T("PDF saved:") + " " + path, false
 		}()
 		ps.mu.Lock()
 		ps.busy, ps.result, ps.isErr = false, msg, isErr
@@ -144,6 +144,9 @@ func printCacheDir() string {
 
 // savePDF кладёт файл в «Загрузки» (или запасную папку платформы) атомарно.
 func savePDF(name string, b []byte) (string, error) {
+	if p, ok, err := platformSave(name, b); ok {
+		return p, err
+	}
 	var lastErr error
 	for _, dir := range saveDirs() {
 		if dir == "" {
@@ -162,7 +165,7 @@ func savePDF(name string, b []byte) (string, error) {
 		return path, nil
 	}
 	if lastErr == nil {
-		lastErr = fmt.Errorf("нет доступной папки")
+		lastErr = fmt.Errorf("%s", T("no available folder"))
 	}
 	return "", lastErr
 }
@@ -203,32 +206,32 @@ func (a *appUI) printPanel(gtx layout.Context) layout.Dimensions {
 	if status == "" {
 		switch {
 		case len(a.pl.Columns()) == 0:
-			status = "Никто не отмечен как участник — лист будет без сетки."
+			status = T("Nobody is marked as a member — the sheet will have no grid.")
 		case page.Lost > 0:
-			status, bad = fmt.Sprintf("Слишком много мелких событий: %d сносок не поместились, на листе об этом написано.", page.Lost), true
+			status, bad = F("Too many small events: %d footnotes did not fit; the sheet says so.", page.Lost), true
 		case page.Footnotes > 0:
-			status = fmt.Sprintf("Не поместившиеся подписи (%d) вынесены в сноски внизу листа.", page.Footnotes)
+			status = F("Labels that did not fit (%d) are moved to footnotes at the bottom of the sheet.", page.Footnotes)
 		default:
-			status = "Один лист A4, чёрно-белый. Так он и напечатается."
+			status = T("One A4 sheet, black and white. It will print exactly like this.")
 		}
 	}
 	land := a.cfg.PrintLandscape
 	controls := func(gtx layout.Context) layout.Dimensions {
-		blankLabel := "Пустой шаблон"
+		blankLabel := T("Blank template")
 		if ps.blank {
-			blankLabel = "✓ Пустой шаблон"
+			blankLabel = "✓ " + blankLabel
 		}
-		saveLabel, printLabel := "Сохранить PDF", "Печать…"
+		saveLabel, printLabel := T("Save PDF"), T("Print…")
 		if busy {
-			saveLabel, printLabel = "Готовлю PDF…", "Готовлю PDF…"
+			saveLabel, printLabel = T("Preparing PDF…"), T("Preparing PDF…")
 		}
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.button(gtx, &ps.btnPortrait, "Портрет", !land, true)
+				return a.button(gtx, &ps.btnPortrait, T("Portrait"), !land, true)
 			}),
 			space(4),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.button(gtx, &ps.btnLandscape, "Альбом", land, true)
+				return a.button(gtx, &ps.btnLandscape, T("Landscape"), land, true)
 			}),
 			space(12),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -244,7 +247,7 @@ func (a *appUI) printPanel(gtx layout.Context) layout.Dimensions {
 			}),
 			space(4),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.button(gtx, &ps.btnClose, "Закрыть", false, true)
+				return a.button(gtx, &ps.btnClose, T("Close"), false, true)
 			}),
 		)
 	}

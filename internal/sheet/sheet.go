@@ -20,6 +20,7 @@ import (
 
 	"familyplanner/internal/fonts"
 	"familyplanner/internal/grid"
+	"familyplanner/internal/i18n"
 	"familyplanner/internal/icons"
 	"familyplanner/internal/model"
 	"familyplanner/internal/ttf"
@@ -41,9 +42,9 @@ const (
 
 func (o Orientation) String() string {
 	if o == Landscape {
-		return "альбом"
+		return i18n.T("landscape")
 	}
-	return "портрет"
+	return i18n.T("portrait")
 }
 
 type Options struct {
@@ -187,7 +188,7 @@ func (g geom) rect(t0, t1 int, p0, p1 float64) (x0, y0, x1, y1 float64) {
 // Build верстает лист. cols — присутствующие участники в порядке колонок дня.
 func Build(d model.Day, fam model.Family, s grid.Settings, cols []model.PersonID, o Options) Page {
 	if _, _, err := Fonts(); err != nil {
-		panic("встроенный шрифт повреждён: " + err.Error()) // это ошибка сборки, а не данных
+		panic("embedded font is corrupt: " + err.Error()) // это ошибка сборки, а не данных
 	}
 	if o.Blank {
 		d.Events = nil
@@ -210,7 +211,7 @@ func Build(d model.Day, fam model.Family, s grid.Settings, cols []model.PersonID
 	top := M + ts*0.8 + 12
 
 	if len(cols) == 0 {
-		b.text(M, top+20, "В этот день никто не отмечен как участник.", 12, false)
+		b.text(M, top+20, i18n.T("Nobody is marked as a member on this day."), 12, false)
 		notes(b, M, top+40, W-M, H-M)
 		return b.page
 	}
@@ -255,7 +256,7 @@ func notes(b *builder, x0, y0, x1, y1 float64) {
 	if y1-y0 < 24 {
 		return
 	}
-	b.text(x0, y0+12, "Заметки", 10, true)
+	b.text(x0, y0+12, i18n.T("Notes"), 10, true)
 	for y := y0 + 34; y <= y1+0.01; y += 20 {
 		b.line(x0, y, x1, y, 0.4)
 	}
@@ -533,12 +534,12 @@ func (r *layoutResult) describe(e model.Event) string {
 	if e.TravelBefore > 0 || e.TravelAfter > 0 {
 		var t []string
 		if e.TravelBefore > 0 {
-			t = append(t, fmt.Sprintf("до %d мин", e.TravelBefore))
+			t = append(t, i18n.F("%d min before", e.TravelBefore))
 		}
 		if e.TravelAfter > 0 {
-			t = append(t, fmt.Sprintf("после %d мин", e.TravelAfter))
+			t = append(t, i18n.F("%d min after", e.TravelAfter))
 		}
-		parts = append(parts, "дорога "+strings.Join(t, ", "))
+		parts = append(parts, i18n.T("travel")+" "+strings.Join(t, ", "))
 	}
 	if n := strings.TrimSpace(e.Note); n != "" {
 		parts = append(parts, n)
@@ -592,7 +593,7 @@ func (r *layoutResult) content(ev int) content {
 	e := r.d.Events[ev]
 	c := content{title: strings.TrimSpace(e.Title), ic: icons.Get(e.Icon)}
 	if c.title == "" {
-		c.title = "Без названия"
+		c.title = i18n.T("Untitled")
 	}
 	if h := helpText(e, r.fam); h != "" {
 		c.details = append(c.details, h)
@@ -992,7 +993,7 @@ func drawFootnotes(b *builder, ns []footnote, x0, y0, x1, maxH float64) (float64
 		maxY = math.Max(maxY, y)
 	}
 	if lost > 0 {
-		b.text(x0, maxY+l.size*0.2, fmt.Sprintf("Не поместилось сносок: %d — полные подписи в приложении.", lost), l.size, true)
+		b.text(x0, maxY+l.size*0.2, i18n.F("Footnotes that did not fit: %d — full labels are in the app.", lost), l.size, true)
 		maxY += lh
 	}
 	return maxY - y0, lost

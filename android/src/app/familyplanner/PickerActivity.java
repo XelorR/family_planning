@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.provider.Settings;
 
 /**
+ * Сообщения об ошибках — английские ключи: Go переводит их на язык интерфейса.
  * Прозрачная служебная активити: запрашивает доступ к файлам, открывает системный
  * выбор папки и возвращает результат в Storage. Отдельная, чтобы не наследоваться
  * от GioActivity и не зависеть от её внутреннего устройства.
@@ -42,14 +43,14 @@ public final class PickerActivity extends Activity {
 
     private void afterAccess() {
         if (Storage.hasAccess(this)) launchTreePicker();
-        else done("error", "Без доступа к файлам приложение не может работать с папкой синхронизации.");
+        else done("error", "Without file access the app cannot work with the sync folder.");
     }
 
     private void launchTreePicker() {
         try {
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_TREE);
         } catch (ActivityNotFoundException e) {
-            done("error", "На устройстве нет системного выбора папок");
+            done("error", "The device has no system folder picker");
         }
     }
 
@@ -67,7 +68,7 @@ public final class PickerActivity extends Activity {
         if (resultCode != RESULT_OK || data == null || data.getData() == null) { done("cancel", ""); return; }
         String path = Storage.treeUriToPath(data.getData());
         if (path == null || !new java.io.File(path).isDirectory()) {
-            done("error", "Эта папка недоступна как обычная папка устройства. Выберите папку во внутренней памяти или на SD-карте.");
+            done("error", "This folder is not available as a regular device folder. Choose a folder in internal storage or on an SD card.");
             return;
         }
         done("done", path);

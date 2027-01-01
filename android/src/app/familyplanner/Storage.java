@@ -1,6 +1,8 @@
 package app.familyplanner;
 
 import android.Manifest;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -9,15 +11,24 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.DocumentsContract;
+import android.provider.MediaStore;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.Locale;
 
 /**
  * Вызывается из Go через JNI: Storage.call(context, метод, jsonАргументы) → JSON (только ASCII).
  *   pick     — открыть PickerActivity (доступ к файлам + системный выбор папки);
  *   pollPick — {"state":"pending"|"done"|"cancel"|"error", ...};
  *   downloadsDir, appFilesDir — папки для сохранения PDF; scan — показать файл в «Файлах»;
- *   print    — открыть системный диалог печати (PrintActivity) для готового PDF.
+ * print    — открыть системный диалог печати (PrintActivity) для готового PDF;
+ * saveDownload — положить готовый PDF в «Загрузки» через MediaStore (Android 10+, без разрешений);
+ * locale   — язык системы (BCP 47), чтобы интерфейс по умолчанию говорил на нём.
+ * Сообщения об ошибках — английские ключи (message) и подробности (detail): Go переводит.
  * Сами файлы Go читает и пишет напрямую по пути: нужен «Доступ ко всем файлам» (Android 11+)
  * или WRITE_EXTERNAL_STORAGE (Android 8–10). Разрешение переживает перезагрузку.
  */
@@ -35,7 +46,7 @@ public final class Storage {
                 try {
                     ctx.startActivity(new Intent(ctx, PickerActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 } catch (RuntimeException e) {
-                    finish("error", "Не удалось открыть выбор папки: " + e.getMessage());
+                    finish("error", "Could not open the folder picker");
                 }
                 return "{}";
             case "pollPick":
@@ -47,7 +58,7 @@ public final class Storage {
                         case "done":    return "{\"state\":\"done\",\"path\":" + quote(r) + "}";
                         case "cancel":  return "{\"state\":\"cancel\"}";
                         case "error":   return "{\"state\":\"error\",\"message\":" + quote(r) + "}";
-                        default:        return "{\"state\":\"error\",\"message\":" + quote("Выбор папки не запущен") + "}";
+                        default:        return "{\"state\":\"error\",\"message\":" + quote("Folder picking was not started") + "}";
                     }
                 }
             case "hasAccess":
@@ -69,21 +80,60 @@ public final class Storage {
                 String path = jsonString(argsJson, "path");
                 String name = jsonString(argsJson, "name");
                 if (path == null || !new File(path).isFile())
-                    return "{\"state\":\"error\",\"message\":" + quote("Файл для печати не найден") + "}";
+                    return "{\"state\":\"error\",\"message\":" + quote("The file to print was not found") + "}";
                 try {
                     ctx.startActivity(new Intent(ctx, PrintActivity.class)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             .putExtra(PrintActivity.EXTRA_PATH, path)
-                            .putExtra(PrintActivity.EXTRA_NAME, name == null ? "План" : name)
+                            .putExtra(PrintActivity.EXTRA_NAME, name == null ? "Plan" : name)
                             .putExtra(PrintActivity.EXTRA_LANDSCAPE, jsonBool(argsJson, "landscape")));
                 } catch (RuntimeException e) {
-                    return "{\"state\":\"error\",\"message\":" + quote("Не удалось открыть печать: " + e.getMessage()) + "}";
+                    return "{\"state\":\"error\",\"message\":" + quote("Could not open printing") + ",\"detail\":" + quote(String.valueOf(e.getMessage())) + "}";
                 }
                 return "{\"state\":\"ok\"}";
             }
+            case "saveDownload": {
+                if (Build.VERSION.SDK_INT < 29) return "{\"state\":\"unsupported\"}";
+                String path = jsonString(argsJson, "path");
+                String name = jsonString(argsJson, "name");
+                if (path == null || name == null || !new File(path).isFile())
+                    return "{\"state\":\"error\",\"message\":" + quote("The file to save was not found") + "}";
+                try {
+                    return "{\"state\":\"ok\",\"path\":" + quote(saveToDownloads(ctx, path, name)) + "}";
+                } catch (IOException | RuntimeException e) {
+                    return "{\"state\":\"error\",\"message\":" + quote("Could not save to Downloads") + ",\"detail\":" + quote(String.valueOf(e.getMessage())) + "}";
+                }
+            }
+            case "locale":
+                return "{\"tag\":" + quote(Locale.getDefault().toLanguageTag()) + "}";
             default:
-                return "{\"state\":\"error\",\"message\":" + quote("Неизвестный метод: " + method) + "}";
+                return "{\"state\":\"error\",\"message\":" + quote("Unknown method") + ",\"detail\":" + quote(method) + "}";
         }
+    }
+
+    /** Копия файла в общую папку Download через MediaStore (Android 10+). */
+    static String saveToDownloads(Context ctx, String path, String name) throws IOException {
+        ContentResolver cr = ctx.getContentResolver();
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        v.put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf");
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+        v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+        if (uri == null) throw new IOException("MediaStore insert failed");
+        try (InputStream in = new FileInputStream(path); OutputStream out = cr.openOutputStream(uri)) {
+            if (out == null) throw new IOException("MediaStore stream unavailable");
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        } catch (IOException | RuntimeException e) {
+            cr.delete(uri, null, null);
+            throw e;
+        }
+        v.clear();
+        v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+        cr.update(uri, v, null, null);
+        return Environment.DIRECTORY_DOWNLOADS + "/" + name;
     }
 
     static void finish(String s, String r) {

@@ -1,4 +1,4 @@
-//go:build !linux && !windows && !android
+//go:build !linux && !windows && !android && !darwin
 
 package main
 
@@ -14,8 +14,10 @@ func saveDirs() []string {
 
 func afterSave(string) {}
 
+func platformSave(string, []byte) (string, bool, error) { return "", false, nil }
+
 func printPDF(path, _ string, _ bool) error {
-	return errors.New("Печать на этой платформе не поддерживается. Файл: " + path)
+	return errors.New(T("Printing is not supported on this platform. File:") + " " + path)
 }
 
 func printHint() string { return "" }
